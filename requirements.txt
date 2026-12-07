@@ -1,0 +1,8 @@
+asyncua>=1.1
+pyyaml>=6.0
+openlab>=2.5
+# openlab usa pkg_resources, que los entornos nuevos de Python ya no traen:
+setuptools<81
+pandas>=2.0
+matplotlib>=3.7
+pytest>=8.0

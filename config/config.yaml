@@ -1,0 +1,55 @@
+# Configuración del sistema. SIN SECRETOS: este archivo va al repositorio.
+# Para valores locales (otro endpoint, credenciales) usar config.local.yaml o .env,
+# que están en .gitignore.
+
+# Endpoint del servidor OPC UA.
+# - Servidor de práctica: python -m tests.servidor_practica
+# - Imagen oficial de Drillbotics: completar puerto y ruta cuando se publique.
+endpoint: "opc.tcp://127.0.0.1:4840/drillbotics/"
+timeout_s: 5
+periodo_lazo_s: 1.0       # período nominal del lazo (a acordar con el Equipo C)
+watchdog_s: 5.0           # si el lazo no late en este tiempo -> estado seguro
+csv: "corridas/drilling_timeseries.csv"
+
+# Señales a descubrir por significado (D-WIS). Las palabras clave deben aparecer
+# todas en el nombre del nodo. Ajustar cuando se conozca el servidor oficial.
+senales:
+  # --- set-points (escritura) ---
+  rpm_sp:       {keywords: [rotational, setpoint], unit: "rev/min", write: true}
+  wob_sp:       {keywords: [wob, setpoint],        unit: "kN",      write: true}
+  flow_sp:      {keywords: [flowrate, setpoint],   unit: "L/min",   write: true}
+  drill_enable: {keywords: [drilling, enable],     unit: "bool",    write: true}
+  # --- mediciones obligatorias ---
+  # "exclude" evita confundir una medición con su set-point (p. ej. FlowRateSetPoint contiene "in")
+  torque:       {keywords: [surface, torque],      unit: "kN.m",  exclude: [setpoint]}
+  spp:          {keywords: [standpipe, pressure],  unit: "MPa",   exclude: [setpoint]}
+  flow_in:      {keywords: [flowrate, in],         unit: "L/min", exclude: [setpoint, out]}
+  flow_out:     {keywords: [flowrate, out],        unit: "L/min", exclude: [setpoint]}
+  bit_depth:    {keywords: [bit, depth],           unit: "m",     exclude: [setpoint]}
+  # --- mediciones recomendadas (si faltan, se avisa pero se arranca) ---
+  hookload:     {keywords: [hookload],             unit: "kN",  required: false}
+  hole_depth:   {keywords: [hole, depth],          unit: "m",   required: false}
+  rop:          {keywords: [rop],                  unit: "m/h", required: false}
+
+# Límites duros y tasa de cambio por segundo. PROVISORIOS: los definen A, B y C.
+limites:
+  rpm_sp:       {min: 0,    max: 180,  max_rate: 10}
+  wob_sp:       {min: 0,    max: 120,  max_rate: 5}
+  flow_sp:      {min: 0,    max: 3000, max_rate: 200}
+  drill_enable: {min: 0,    max: 1}
+
+# Estado seguro. PROVISORIO hasta la decisión D-007 con el Equipo C:
+# perforación apagada, sin peso ni rotación, circulación mínima.
+estado_seguro:
+  drill_enable: 0
+  wob_sp: 0
+  rpm_sp: 0
+  flow_sp: 1500
+
+# Umbrales de alarmas. PROVISORIOS: los define el Equipo C.
+alarmas:
+  caudal_umbral_Lmin: 180
+  caudal_estabilizacion_s: 60
+  caudal_persistencia_s: 5
+  torque_ventana_s: 5
+  torque_umbral_kNm: 1.5

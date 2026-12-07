@@ -1,0 +1,27 @@
+# Entornos y caché de Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secretos y configuración local: NUNCA al repo
+.env
+config/config.local.yaml
+*.key
+
+# Resultados de corridas
+corridas/
+*.csv
+*.las
+
+# Modelos entrenados y datos pesados
+*.joblib
+*.pkl
+
+# Editor y sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.ipynb_checkpoints/
