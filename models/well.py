@@ -162,3 +162,54 @@ class WellModel:
         if tvd <= kop + build_tvd:
             return kop + radius * math.asin((tvd - kop) / radius)
         return kop + radius * hold + (tvd - kop - build_tvd) / math.cos(hold)
+
+    def inclination_deg_at_md(self, md: float) -> float:
+        """Inclination of the reference trajectory at a measured depth."""
+        t = self.p["trajectory"]
+        kop = t["kop_tvd_m"]
+        if md <= kop:
+            return 0.0
+        return min(t["hold_inclination_deg"], t["build_rate_deg_per_30m"] * (md - kop) / 30.0)
+
+    def tvd_at_md(self, md: float) -> float:
+        """True vertical depth of the reference trajectory at a measured depth (inverse of md_at_tvd)."""
+        t = self.p["trajectory"]
+        kop = t["kop_tvd_m"]
+        if md <= kop:
+            return md
+        build_rate = math.radians(t["build_rate_deg_per_30m"]) / 30.0
+        radius = 1.0 / build_rate
+        hold = math.radians(t["hold_inclination_deg"])
+        build_md = hold * radius
+        if md <= kop + build_md:
+            return kop + radius * math.sin((md - kop) / radius)
+        return kop + radius * math.sin(hold) + (md - kop - build_md) * math.cos(hold)
+
+    # ---------- circulating system pressure (standpipe) ----------
+    def drillpipe_loss_mpa(self, flow_l_min: float, md_m: float) -> float:
+        """Friction loss inside the drill pipe. Bingham laminar below Re 2100, else Fanning with Blasius."""
+        if flow_l_min <= 0:
+            return 0.0
+        f = self.p["fluid"]
+        d = self.p["drillstring"]["drill_pipe"]["id_m"]
+        v = flow_l_min / 60_000.0 / (math.pi * d ** 2 / 4)
+        re = self.mud_density * v * d / f["plastic_viscosity_pa_s"]
+        if re < 2100:
+            grad = 32 * f["plastic_viscosity_pa_s"] * v / d ** 2 + 16 * f["yield_point_pa"] / (3 * d)
+        else:
+            fanning = 0.079 / re ** 0.25
+            grad = 2 * fanning * self.mud_density * v ** 2 / d
+        return grad * md_m / 1e6
+
+    def bit_pressure_drop_mpa(self, flow_l_min: float) -> float:
+        """Nozzle pressure drop: ΔP = ρ q² / (2 Cd² TFA²)."""
+        b = self.p["bit"]
+        q = flow_l_min / 60_000.0
+        return self.mud_density * q ** 2 / (2 * b["nozzle_cd"] ** 2 * b["nozzle_tfa_m2"] ** 2) / 1e6
+
+    def standpipe_pressure_mpa(self, flow_l_min: float, md_m: float) -> float:
+        """SPP = drill-pipe loss + bit nozzles + annulus (surface lines neglected). 0 without circulation."""
+        if flow_l_min <= 0:
+            return 0.0
+        return (self.drillpipe_loss_mpa(flow_l_min, md_m) + self.bit_pressure_drop_mpa(flow_l_min)
+                + self.annular_loss_mpa(max(flow_l_min, 0.0), md_m))

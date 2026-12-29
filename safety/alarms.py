@@ -128,8 +128,8 @@ class GeopressureMonitor:
 
     Below the pore-pressure equivalent density -> influx risk (kick); above the
     fracture limit (the lower of the local fracture gradient and the shoe limit)
-    -> lost circulation risk. Bit depth is taken as TVD until a TVD signal is
-    available (exact in the vertical section, conservative-ish when deviated).
+    -> lost circulation risk. Depths are TVD: the loop converts the bit MD with the
+    reference trajectory until a TVD signal or surveys are available.
     """
     well: WellModel
     persist_s: float = 5.0

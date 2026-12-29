@@ -63,3 +63,24 @@ def test_bingham_ecd_and_mpd_backpressure(well):          # report §6.5-4, B.3.
     ecd = well.ecd_kg_m3(1800, 2600, md)
     assert ecd == pytest.approx(1254, abs=0.5)
     assert well.mpd_backpressure_mpa(1330, ecd, 2600) == pytest.approx(1.94, abs=0.005)
+
+
+@pytest.mark.parametrize("md", [800.0, 1200.0, 1250.0, 1400.0, 1515.6, 2000.0, 2785.8])
+def test_tvd_at_md_inverts_md_at_tvd(well, md):
+    assert well.md_at_tvd(well.tvd_at_md(md)) == pytest.approx(md, abs=1e-6)
+
+
+def test_layer_boundary_is_by_tvd(well):
+    md_top2 = well.md_at_tvd(1550)                   # build section: MD > TVD
+    assert md_top2 == pytest.approx(1573.35, abs=0.01)
+    assert well.layer_at(well.tvd_at_md(md_top2 - 0.1)).id == 1
+    assert well.layer_at(well.tvd_at_md(md_top2 + 0.1)).id == 2
+
+
+def test_standpipe_pressure_components(well):
+    # Nominal 1800 L/min at 1250 m MD: turbulent pipe flow, assumed TFA 3.80e-4 m².
+    assert well.drillpipe_loss_mpa(1800, 1250) == pytest.approx(1.83, abs=0.02)
+    assert well.bit_pressure_drop_mpa(1800) == pytest.approx(4.07, abs=0.02)
+    assert well.standpipe_pressure_mpa(1800, 1250) == pytest.approx(6.75, abs=0.03)
+    assert well.standpipe_pressure_mpa(2400, well.md_at_tvd(2600)) < 28.0      # under the SPP trip at max flow, TD
+    assert well.standpipe_pressure_mpa(0, 1250) == 0.0

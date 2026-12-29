@@ -88,18 +88,21 @@ class Interpreter:
             it.stick_slip = True
             it.events.append("STICK_SLIP")
 
-        depth, ecd = m["bit_depth"], m.get("ecd")
+        # Bit depth is MD; formation and pressures are by TVD (reference trajectory, report B.3.1,
+        # until the server publishes TVD or surveys are integrated).
+        ecd = m.get("ecd")
+        tvd = self.well.tvd_at_md(m["bit_depth"])
         if ecd is not None:
-            geo_event = self.geo.update(depth, ecd, dt)
+            geo_event = self.geo.update(tvd, ecd, dt)
             if geo_event:
                 it.events.append(geo_event)
                 it.trip_reason = it.trip_reason or f"geopressure: {geo_event}"
 
-        layer = self.well.layer_at(depth)
+        layer = self.well.layer_at(tvd)
         wob, rpm, rop = last_sent.get("wob_sp", 0), last_sent.get("rpm_sp", 0), m.get("rop") or 0
         it.derived = {
             "layer": layer.id if layer else "",
-            "ccs_MPa": self.well.ccs_mpa(depth, ecd),
+            "ccs_MPa": self.well.ccs_mpa(tvd, ecd),
             # Surface MSE: set-point WOB/RPM and surface torque (no downhole WOB/TOB signal yet).
             "mse_MPa": mse_mpa(wob, rpm, m["torque"], self.bit_area, rop) if rop > 0.1 and wob > 0 else None,
             "ssi": self.ssi.ssi if "bit_rpm" in m else None,
@@ -109,7 +112,7 @@ class Interpreter:
 
 # Supervisor event kinds that also go to the CSV event column and the alarm manager.
 # (WARN is left out: its measurement limit is already reported as LIMIT_<NAME>.)
-SUPERVISOR_EVENTS = {"TRIP", "RESET", "CLAMPED", "REJECTED"}
+SUPERVISOR_EVENTS = {"TRIP", "RESET", "CLAMPED", "REJECTED", "INTERLOCK"}
 
 
 def _r(x: float | None, nd: int = 1) -> float | None:

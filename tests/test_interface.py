@@ -8,6 +8,7 @@ import pytest
 from interface.client import PlantInterface
 from interface.discovery import MissingSignals
 from main import load_config, run
+from models.well import WellModel
 from tests.practice_server import serve
 
 
@@ -96,7 +97,10 @@ def test_full_loop_writes_csv_and_ends_safe(tmp_path):
     assert rows[-1]["time_utc"].endswith("Z")
     assert enable is False
     assert rows[-1]["layer"] == "1"                                   # bit starts below the shoe
-    assert float(rows[-1]["ccs_MPa"]) == pytest.approx(41.0, abs=1.0)
+    well = WellModel.from_yaml()                                      # CCS at the bit TVD with the logged ECD
+    tvd = well.tvd_at_md(float(rows[-1]["bit_depth_m"]))
+    assert float(rows[-1]["ccs_MPa"]) == pytest.approx(well.ccs_mpa(tvd, float(rows[-1]["ecd_kgm3"])), rel=1e-6)
+    assert 40.0 < float(rows[-1]["ccs_MPa"]) < 43.0                   # layer 1, circulating
     assert float(rows[-1]["ssi"]) < 0.8                               # no stick-slip at nominal point
     assert not any(e.kind == "TRIP" for e in sup.events)
 

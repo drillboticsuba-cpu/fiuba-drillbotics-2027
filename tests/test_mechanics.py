@@ -74,3 +74,11 @@ def test_mse_equals_ccs_over_eta_at_model_rop(well):
     r = m.bit_response(well, 1375, wob_kn=80, rpm=120)
     mse = m.mse_mpa(80, 120, r.tob_kn_m, m.bit_area_m2(well.hole_d), r.rop_axial_m_h)
     assert mse == pytest.approx(r.target_mse_mpa, rel=1e-9)
+
+
+def test_off_bottom_torque_grows_with_inclination():
+    from models.mechanics import off_bottom_torque_kn_m
+    well = WellModel.from_yaml()
+    assert off_bottom_torque_kn_m(well, 1200) == 0.0                         # vertical to KOP
+    t_kop, t_td = off_bottom_torque_kn_m(well, 1573.35), off_bottom_torque_kn_m(well, 2785.8)
+    assert 0.3 < t_kop < t_td < 4.0                                          # well under the 36 kN·m soft cap

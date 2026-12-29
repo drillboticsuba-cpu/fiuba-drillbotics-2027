@@ -15,6 +15,24 @@ from dataclasses import dataclass
 from models.well import WellModel
 
 
+# ---------- off-bottom (rotary) torque ----------
+def off_bottom_torque_kn_m(well: WellModel, md_m: float, step_m: float = 10.0) -> float:
+    """Soft-string rotating torque of the string (no curvature term): T = μ · r_tj · Σ w_b · sin(inc) · Δs.
+
+    Tool-joint radius taken as the pipe OD radius. Small while the hole is near
+    vertical; grows along the build and tangent sections.
+    """
+    mu = well.p["design"]["friction_factor_open_hole"]
+    r = well.p["drillstring"]["drill_pipe"]["od_m"] / 2
+    w = buoyed_weight_n_m(well)
+    n, total, s = max(1, int(md_m / step_m)), 0.0, 0.0
+    ds = md_m / n
+    for _ in range(n):
+        s += ds
+        total += w * math.sin(math.radians(well.inclination_deg_at_md(s - ds / 2))) * ds
+    return mu * r * total / 1000.0
+
+
 # ---------- tubulars ----------
 @dataclass(frozen=True)
 class Tubular:
