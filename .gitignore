@@ -4,6 +4,7 @@ venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+.ruff_cache/
 
 # Secrets and local configuration: NEVER in the repo
 .env
@@ -27,3 +28,8 @@ reports/
 .DS_Store
 Thumbs.db
 .ipynb_checkpoints/
+
+# Team documents kept in the shared Drive, not in the repo:
+# report drafts, reference PDFs and Colab notebook exports.
+/*.pdf
+/graficos.py
