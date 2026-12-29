@@ -59,6 +59,26 @@ the end.
 
 **3. Try OpenLab (sandbox)**: see [`sandbox/openlab/README.md`](sandbox/openlab/README.md).
 
+## Continuous integration
+
+Every push to `main` and every pull request runs [GitHub Actions](.github/workflows/ci.yml):
+
+| Job | What it checks |
+|---|---|
+| Backend · lint | `ruff check .` (rules in `ruff.toml`) |
+| Backend · tests | `pytest` on Python 3.11, 3.12 and 3.13, with asyncua 3.x and 1.x |
+| Backend · end-to-end | Starts the practice server, runs `python main.py --seconds 15` and checks the CSV |
+
+Test reports and the e2e run's CSV and logs are attached to each run as artifacts.
+The workflow has a commented `frontend` job ready for when `hmi/` gets a web app.
+
+Run the same checks locally before pushing:
+
+```bash
+ruff check .
+pytest
+```
+
 ## Important rules
 
 - **No secrets in the repo.** Credentials go in `.env` or the system keyring.
@@ -78,6 +98,7 @@ the end.
 - [ ] Final limits and safe state (A, B, C)
 - [ ] OPC UA subscriptions at 5–10 Hz (today: direct read every cycle)
 - [ ] Official CSV column template
+- [x] CI with GitHub Actions: lint, tests and end-to-end run
 - [ ] Dashboard (Team E)
 
 ## References

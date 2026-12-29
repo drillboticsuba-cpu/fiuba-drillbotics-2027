@@ -6,3 +6,5 @@ setuptools<81
 pandas>=2.0
 matplotlib>=3.7
 pytest>=8.0
+# linter (pinned so local and CI give the same result): ruff check .
+ruff==0.17.8

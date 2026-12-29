@@ -13,6 +13,7 @@ config/config.local.yaml
 # Run outputs
 runs/
 corridas/
+reports/
 *.csv
 *.las
 
