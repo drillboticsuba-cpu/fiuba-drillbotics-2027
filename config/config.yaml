@@ -10,6 +10,16 @@ timeout_s: 5
 loop_period_s: 1.0        # nominal loop period (to be agreed with Team C)
 watchdog_s: 3.0           # if the loop does not beat within this time -> safe state (Team A test params §5)
 csv: "runs/drilling_timeseries.csv"
+subscription_hz: 5        # measurements by OPC UA subscription (D-006); 0 = read them directly every cycle
+
+# OPC UA link health. Every cycle the client reads the server clock
+# (Server_ServerStatus_CurrentTime) and records the round trip (rtt_ms in the CSV).
+link:
+  probe_timeout_s: 0.5    # a probe slower than this counts as no answer (cycle skipped; keeps 1 Hz)
+  timeout_s: 3.0          # server silent for longer -> safe state (same as the loop watchdog)
+  reconnect_s: 2.0        # wait between reconnection attempts (the safe state stays latched)
+  slow_rtt_ms: 250        # round trip above this -> LINK_SLOW warning
+  buffered_signals: [bit_rpm]   # every subscription sample is kept (SSI), not only the latest
 well_model: "config/well_gsj.yaml"   # formation, fluid, drillstring and rig parameters
 
 # Signals discovered by meaning (D-WIS). All keywords must appear in the node
@@ -68,8 +78,9 @@ alarms:
   flow_threshold_Lmin: 180
   flow_warmup_s: 60
   flow_persistence_s: 5
-  # Stick-Slip Index from bit RPM (Team A test params §5); window in loop cycles.
-  ssi_window: 10
+  # Stick-Slip Index from bit RPM (Team A test params §5). Window in seconds: with
+  # subscriptions it holds ssi_window_s × subscription_hz samples, else one per cycle.
+  ssi_window_s: 10
   ssi_warning: 0.8
   ssi_critical: 1.0
   # Fallback when bit RPM is not available: peak-to-peak surface torque.
@@ -77,3 +88,12 @@ alarms:
   torque_threshold_kNm: 1.5
   # ECD outside the mud window at the bit for this long -> safe state.
   geopressure_persist_s: 5
+
+# Alarm levels and hysteresis (safety/alarm_manager.py). PROVISIONAL: Team C.
+# An alarm clears only after its event has been absent for clear_s of its level.
+# Events not listed are INFO.
+alarm_manager:
+  clear_s: {INFO: 0, WARNING: 5, CRITICAL: 10}
+  critical: [TRIP, KICK, LOSS, KICK_RISK, FRACTURE_RISK, LIMIT_TORQUE, LIMIT_SPP, LINK_LOST, STICK_SLIP]
+  warning: [SSI_WARNING, LIMIT_FLOW_IN, LINK_SLOW]
+  info: [RESET, CLAMPED, REJECTED, LINK_RESTORED]

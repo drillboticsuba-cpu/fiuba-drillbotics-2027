@@ -141,3 +141,17 @@ def test_missing_measurement_is_ignored():
 def test_invalid_action_is_rejected():
     with pytest.raises(ValueError):
         MeasurementLimit(max=1, action="shutdown")
+
+
+def test_link_watchdog_trips_after_timeout():
+    sup = SafetySupervisor(limits={}, safe_setpoints={}, watchdog_timeout_s=5.0, link_timeout_s=3.0)
+    sup.reset()
+    assert sup.check_link(2.9) and not sup.safe_state
+    assert not sup.check_link(3.1)
+    assert sup.safe_state and "link" in sup.safe_reason
+
+
+def test_link_timeout_defaults_to_watchdog():
+    sup = SafetySupervisor(limits={}, safe_setpoints={}, watchdog_timeout_s=3.0)
+    sup.reset()
+    assert sup.check_link(3.0) and not sup.check_link(3.5)

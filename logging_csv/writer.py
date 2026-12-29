@@ -21,6 +21,8 @@ COLUMNS = [
     "wob_sp_kN", "rpm_sp", "flow_sp_Lmin",
     "layer", "ccs_MPa", "mse_MPa", "ssi",      # derived: formation layer at the bit, CCS, surface MSE, SSI
     "state", "event",
+    "alarm_level", "alarms",                   # highest active alarm level and active alarms (alarm manager)
+    "rtt_ms", "link_age_s", "read_ms",         # OPC UA link: probe round trip, seconds since last answer, read time
 ]
 
 

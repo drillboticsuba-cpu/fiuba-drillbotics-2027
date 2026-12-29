@@ -3,7 +3,7 @@
 Golden rule of the architecture: the controller PROPOSES set-points and the
 supervisor AUTHORIZES. No command reaches the simulator without passing here.
 
-It does five things:
+It does six things:
   1. Hard limits: clamps each set-point to [minimum, maximum].
   2. Rate of change: does not allow jumps larger than `max_rate` per second.
   3. Measurement limits: if a measurement (torque, SPP, flow...) stays out of
@@ -11,7 +11,9 @@ It does five things:
      The torque limit follows the top-drive envelope: constant up to the knee,
      then constant power (report §6.2, Fig. 6.2b).
   4. Watchdog: if the loop stops "beating", it goes to safe state.
-  5. Latched safe state: once triggered, it is only left through an explicit
+  5. Link watchdog: if the OPC UA server has been silent for longer than
+     `link_timeout_s`, it goes to safe state (check_link).
+  6. Latched safe state: once triggered, it is only left through an explicit
      reset() by the operator (never on its own).
 
 The limits come from the Phase I report §6.5 (see config/config.yaml and
@@ -65,6 +67,7 @@ class SafetySupervisor:
     safe_setpoints: dict[str, float]
     watchdog_timeout_s: float = 5.0
     measurement_limits: dict[str, MeasurementLimit] = field(default_factory=dict)
+    link_timeout_s: float | None = None     # None = same as watchdog_timeout_s
     clock: callable = time.monotonic
     events: list[Event] = field(default_factory=list)
 
@@ -83,7 +86,8 @@ class SafetySupervisor:
         lim = {k: Limit(**v) for k, v in cfg["limits"].items()}
         meas = {k: MeasurementLimit(**v) for k, v in cfg.get("measurement_limits", {}).items()}
         return cls(limits=lim, safe_setpoints=dict(cfg["safe_state"]),
-                   watchdog_timeout_s=cfg.get("watchdog_s", 5.0), measurement_limits=meas)
+                   watchdog_timeout_s=cfg.get("watchdog_s", 5.0), measurement_limits=meas,
+                   link_timeout_s=cfg.get("link", {}).get("timeout_s"))
 
     # ---------- watchdog ----------
     def heartbeat(self) -> None:
@@ -94,6 +98,14 @@ class SafetySupervisor:
         """Return True if the loop is alive; otherwise trigger safe state."""
         if self.clock() - self._heartbeat > self.watchdog_timeout_s:
             self.trip("watchdog: control loop not responding")
+            return False
+        return True
+
+    def check_link(self, age_s: float) -> bool:
+        """`age_s` = seconds since the OPC UA server last answered. False (and trip) if too long."""
+        timeout = self.link_timeout_s if self.link_timeout_s is not None else self.watchdog_timeout_s
+        if age_s > timeout:
+            self.trip(f"link: OPC UA server silent for {age_s:.1f} s (limit {timeout:.1f} s)")
             return False
         return True
 

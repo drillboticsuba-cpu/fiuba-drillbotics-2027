@@ -51,11 +51,18 @@ async def node_unit(node: Node) -> str | None:
 
 
 async def all_variables(root: Node) -> list[Node]:
-    """Walk the whole tree and return the nodes that are variables."""
+    """Walk the tree and return the nodes that are variables.
+
+    Namespace 0 (the standard OPC UA `Server` object: thousands of diagnostic
+    nodes) is skipped: process signals always live in the vendor's namespace.
+    Skipping it makes discovery, and every reconnection, several times faster.
+    """
     found, stack = [], [root]
     while stack:
         node = stack.pop()
         for child in await node.get_children():
+            if child.nodeid.NamespaceIndex == 0:
+                continue
             stack.append(child)
             if await child.read_node_class() == ua.NodeClass.Variable:
                 found.append(child)
