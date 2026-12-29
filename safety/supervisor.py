@@ -135,6 +135,11 @@ class SafetySupervisor:
         self._last_t = None  # rate limiting restarts from safe values
         self._drill_released = False            # the drilling interlock is checked again
 
+    @property
+    def drill_released(self) -> bool:
+        """True once the drilling interlock has passed for the current drilling episode."""
+        return self.drill_flow_min is None or self._drill_released
+
     # ---------- measurement limits ----------
     @property
     def drilling(self) -> bool:

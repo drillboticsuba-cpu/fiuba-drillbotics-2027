@@ -7,7 +7,8 @@ Startup sequence (see docs/architecture.md):
   1. connect and discover signals via D-WIS (if a required one is missing, it does not start)
   2. write safe values (drilling off)
   3. release the safe state (in competition: operator confirmation)
-  4. control loop at `loop_period_s`, with supervisor, alarms and CSV
+  4. control loop at `loop_period_s`: operating modes (control/modes.py), supervisor,
+     alarms and CSV. The controller is asked for set-points only while drilling.
 On exit (end, Ctrl+C or error) the safe state is always written again.
 
 If the OPC UA link drops (error, or server silent for longer than link.timeout_s)
@@ -25,6 +26,7 @@ from pathlib import Path
 import yaml
 
 from control.example import SimpleController
+from control.modes import ModeManager
 from interface.client import LinkError, PlantInterface
 from logging_csv.writer import RunLogger, utc_now_iso
 from models.mechanics import bit_area_m2, mse_mpa
@@ -120,7 +122,7 @@ def _r(x: float | None, nd: int = 1) -> float | None:
 
 
 def csv_row(m: dict, sent: dict, it: Interpretation, sup: SafetySupervisor, events: list[str],
-            alarms: AlarmManager, **extra) -> dict:
+            alarms: AlarmManager, mode: str = "", **extra) -> dict:
     """One CSV row (columns in logging_csv/writer.py). Shared with the OpenLab sandbox."""
     return {
         "bit_depth_m": m.get("bit_depth"), "hole_depth_m": m.get("hole_depth"),
@@ -131,7 +133,7 @@ def csv_row(m: dict, sent: dict, it: Interpretation, sup: SafetySupervisor, even
         "bit_rpm": m.get("bit_rpm"), "ecd_kgm3": m.get("ecd"),
         "wob_sp_kN": sent.get("wob_sp"), "rpm_sp": sent.get("rpm_sp"),
         "flow_sp_Lmin": sent.get("flow_sp"), **it.derived,
-        "state": "SAFE" if sup.safe_state else "AUTO", "event": "|".join(dict.fromkeys(events)),
+        "state": "SAFE" if sup.safe_state else "AUTO", "mode": mode, "event": "|".join(dict.fromkeys(events)),
         "alarm_level": alarms.highest, "alarms": "|".join(sorted(alarms.active)),
         **extra,
     }
@@ -147,6 +149,7 @@ async def run(cfg: dict, seconds: float, csv_path: str | None = None) -> SafetyS
     interp = Interpreter(cfg, well)
     alarms = AlarmManager.from_config(cfg)
     ctrl = SimpleController()
+    modes = ModeManager.from_config(cfg)
     loop = asyncio.get_running_loop()
 
     plant = PlantInterface(cfg)
@@ -215,7 +218,9 @@ async def run(cfg: dict, seconds: float, csv_path: str | None = None) -> SafetyS
                         if it.trip_reason:
                             sup.trip(it.trip_reason)
                         it.events += [f"LIMIT_{n.upper()}" for n in sup.check_measurements(m, period)]
-                    proposed = ctrl.propose(stick_slip=it.stick_slip)
+                    modes.update(safe=sup.safe_state, m=m, sent=sent, drill_released=sup.drill_released,
+                                 stick_slip=it.stick_slip, dt=period)
+                    proposed = modes.proposal(ctrl.propose(stick_slip=it.stick_slip) if modes.drilling else None, sent)
                     sent = sup.authorize(proposed)
                     if link_up and rtt is not None:
                         try:
@@ -231,7 +236,7 @@ async def run(cfg: dict, seconds: float, csv_path: str | None = None) -> SafetyS
                     stamp = utc_now_iso()
                     for change, name, level in alarms.update(events, period, stamp):
                         print(f"{stamp} alarm {change} {name} ({level})")
-                    log.write(csv_row(m, sent, it, sup, events, alarms,
+                    log.write(csv_row(m, sent, it, sup, events, alarms, mode=modes.mode,
                                       rtt_ms=_r(rtt, 2), link_age_s=_r(plant.link_age_s, 2),
                                       read_ms=_r(plant.last_read_ms, 2) if m else None), time_utc=stamp)
                     # Fixed schedule (no drift), so the CSV keeps >= 1 Hz. After a stall longer

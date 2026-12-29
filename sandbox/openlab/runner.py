@@ -7,6 +7,8 @@ It uses the same pieces as the real system, so what is learned here carries over
   - the same Interpreter (flow balance, stick-slip, layer, CCS, MSE), alarm
     manager and CSV row (main.csv_row), so the CSV works with reporting.eow
     and edge_ai.explain;
+  - the same operating-mode machine (control/modes.py): approach while tagging
+    bottom, then rotary drilling, surveys every survey interval;
   - every set-point goes through the supervisor, tagging bottom included.
 
 Differences with main.py, because OpenLab is a stepped simulator reached over HTTP:
@@ -32,6 +34,7 @@ import copy
 from datetime import datetime, timedelta, timezone
 
 from control.example import SimpleController
+from control.modes import ModeManager
 from data import units as u
 from logging_csv.writer import RunLogger
 from main import SUPERVISOR_EVENTS, Interpretation, Interpreter, csv_row
@@ -103,6 +106,9 @@ def run(sim, bottom_m: float, cfg: dict, seconds: int = 120, csv_path: str = "ru
     interp = Interpreter(cfg, well)
     alarms = AlarmManager.from_config(cfg)
     ctrl = SimpleController(wob_target_kN=wob_target_kN, wob_kN=5.0, flow_Lmin=TAGGING_PROPOSAL["flow_sp"])
+    modes = ModeManager.from_config(cfg)
+    modes.approach = {k: v for k, v in TAGGING_PROPOSAL.items() if k != "drill_enable"}
+    modes.tag_offset_m = TAG_OFFSET_M
     start_utc = start_utc or datetime.now(timezone.utc)
     t, seen, phase, safe_since, drilled = 0, 0, "tagging", None, 0
     sent = dict(sup.safe_setpoints)
@@ -136,7 +142,10 @@ def run(sim, bottom_m: float, cfg: dict, seconds: int = 120, csv_path: str = "ru
                     phase = "drilling"
                     events.append("ON_BOTTOM")
                     echo(f"t={t}s: bit on bottom ({m['bit_depth']:.2f} m)")
-                proposed = dict(TAGGING_PROPOSAL) if phase == "tagging" else ctrl.propose(stick_slip=it.stick_slip)
+                # Bottom is the reference depth given by the caller (TD may lag in OpenLab).
+                modes.update(safe=sup.safe_state, m={**m, "hole_depth": bottom_m}, sent=sent,
+                             drill_released=sup.drill_released, stick_slip=it.stick_slip, dt=1.0)
+                proposed = modes.proposal(ctrl.propose(stick_slip=it.stick_slip) if modes.drilling else None, sent)
                 sent = sup.authorize(proposed)                                # AUTHORIZE
                 apply(sim, sent)                                              # ACT (next step)
                 if t == 1:
@@ -146,9 +155,9 @@ def run(sim, bottom_m: float, cfg: dict, seconds: int = 120, csv_path: str = "ru
                 seen = len(sup.events)
                 for change, name, level in alarms.update(events, 1.0, stamp()):
                     echo(f"t={t}s alarm {change} {name} ({level})")
-                log.write(csv_row(m, sent, it, sup, events, alarms), time_utc=stamp())   # LOG
+                log.write(csv_row(m, sent, it, sup, events, alarms, mode=modes.mode), time_utc=stamp())   # LOG
                 if t % 10 == 0:
-                    echo(f"t={t:4d}s {phase:8s} | depth {m.get('bit_depth', float('nan')):8.2f} m | "
+                    echo(f"t={t:4d}s {modes.mode:16s} | depth {m.get('bit_depth', float('nan')):8.2f} m | "
                          f"WOB sp {sent['wob_sp']:5.1f} kN | RPM sp {sent['rpm_sp']:5.1f} | "
                          f"torque {m.get('torque', float('nan')):5.2f} kN·m | ROP {m.get('rop', float('nan')):5.1f} m/h")
 

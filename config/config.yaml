@@ -71,6 +71,17 @@ interlocks:
   # above Q_min (1200 L/min, report §6.5-4) for hold_s. Start gate only (D-024).
   drilling: {flow_in_min: 1200, hold_s: 5.0}
 
+# Operating modes (control/modes.py, report §7.2 Figure 7.2). PROVISIONAL: Teams A and C.
+modes:
+  bha: rss                     # rss | ako (sliding only with ako)
+  tag_offset_m: 0.2            # bit within this distance of hole depth = on bottom
+  approach: {wob_sp: 5.0, rpm_sp: 60.0, flow_sp: 1800.0}
+  rotation_before_weight: 0.8  # approach WOB only after RPM reaches 80 % of the approach RPM
+  survey: {interval_m: 10.0, flow_Lmin: 1500, settle_s: 10.0}     # stations every 10–13 m (§7.3)
+  connection: {stand_length_m: null, flow_Lmin: 0, duration_s: 60}  # off until the virtual case defines it
+  slide: {enter: 1.0, exit: 0.3, max_length_m: 9.0}   # steering error from Team A; exit < enter (hysteresis)
+  stick_slip_off_bottom_s: 30  # stick-slip persisting this long while drilling -> pick up off bottom
+
 # Safe state. PROVISIONAL until decision D-007 with Team C:
 # drilling off, no weight or rotation, circulation above Q_min (1200 L/min).
 safe_state:

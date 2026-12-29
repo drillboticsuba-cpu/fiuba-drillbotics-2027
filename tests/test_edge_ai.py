@@ -114,3 +114,10 @@ def test_edge_ai_is_read_only_by_construction():
     code = "import sys, edge_ai.explain, edge_ai.rig_state; print(sorted(m for m in sys.modules if m.split('.')[0] in %r))"
     out = subprocess.run([sys.executable, "-c", code % (FORBIDDEN,)], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "[]"
+
+
+def test_rig_state_uses_logged_mode():
+    base = {"state": "AUTO", "rop_mh": "0", "wob_sp_kN": "0", "rpm_sp": "0", "flow_in_Lmin": "1500"}
+    assert rig_state({**base, "mode": "SURVEYING"}) == "SURVEYING"
+    assert rig_state({**base, "mode": "ROTARY_DRILLING"}) == "CIRCULATING"     # values decide the rest
+    assert rig_state({**base, "mode": "SURVEYING", "state": "SAFE"}) == "SAFE_STATE"

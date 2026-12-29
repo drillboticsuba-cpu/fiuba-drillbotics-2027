@@ -103,6 +103,10 @@ def test_full_loop_writes_csv_and_ends_safe(tmp_path):
     assert 40.0 < float(rows[-1]["ccs_MPa"]) < 43.0                   # layer 1, circulating
     assert float(rows[-1]["ssi"]) < 0.8                               # no stick-slip at nominal point
     assert not any(e.kind == "TRIP" for e in sup.events)
+    # 1.5 s is shorter than the 5 s circulation interlock: the loop stays in the approach,
+    # with drilling held by the supervisor (the full sequence is in tests/test_modes.py).
+    assert {r["mode"] for r in rows} == {"OFF_BOTTOM"}
+    assert all(float(r["wob_sp_kN"]) == 0.0 for r in rows)
 
 
 def test_direct_read_mode_works(tmp_path):

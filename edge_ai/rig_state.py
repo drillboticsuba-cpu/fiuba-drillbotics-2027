@@ -22,6 +22,8 @@ def rig_state(row: dict) -> str:
         return "LINK_DOWN"
     if row.get("state") == "SAFE":
         return "SAFE_STATE"
+    if row.get("mode") in ("SURVEYING", "CONNECTION", "SLIDING_DRILLING"):
+        return row["mode"]                 # logged by control/modes.py
     rop, wob, rpm, flow = (_f(row, c) for c in ("rop_mh", "wob_sp_kN", "rpm_sp", "flow_in_Lmin"))
     if rop is None and rpm is None and flow is None:
         return "UNKNOWN"

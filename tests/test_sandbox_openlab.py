@@ -74,6 +74,8 @@ def test_tags_bottom_drills_and_logs_like_main(tmp_path):
     on_bottom = next(i for i, r in enumerate(rows) if "ON_BOTTOM" in r["event"])
     assert 90 <= on_bottom <= 110                                       # 50 m at 0.5 m/s
     assert len(rows) == on_bottom + 60
+    assert {r["mode"] for r in rows[:on_bottom]} == {"OFF_BOTTOM"}      # approach while tagging
+    assert rows[-1]["mode"] == "ROTARY_DRILLING"
     assert all(r["state"] == "AUTO" for r in rows) and not any(e.kind == "TRIP" for e in sup.events)
     assert float(rows[-1]["bit_depth_m"]) > 1300.0 and rows[-1]["layer"] == "1" and rows[-1]["ccs_MPa"]
     assert rows[-1]["mse_MPa"] and float(rows[-1]["wob_kN"]) > 0       # downhole WOB logged
