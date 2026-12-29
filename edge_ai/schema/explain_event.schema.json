@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fiuba-drillbotics/edge_ai/explain_event.schema.json",
+  "title": "Explain-This-Event result",
+  "description": "Explanation of one event of a run, grounded to cells of the run CSV (time_utc + column).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "engine", "event", "rig_state", "context", "evidence", "statistics",
+               "explanation", "likely_causes", "recommended_actions", "grounding", "inference_ms"],
+  "$defs": {
+    "time_utc": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"},
+    "rig_state": {"enum": ["DRILLING", "ROTATING_OFF_BOTTOM", "CIRCULATING", "STATIC", "SAFE_STATE", "LINK_DOWN", "UNKNOWN"]},
+    "number_or_null": {"type": ["number", "null"]}
+  },
+  "properties": {
+    "schema_version": {"const": "0.1"},
+    "engine": {"type": "string", "minLength": 1},
+    "event": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "level", "time_utc", "row_index"],
+      "properties": {
+        "name": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*$"},
+        "level": {"enum": ["INFO", "WARNING", "CRITICAL"]},
+        "time_utc": {"$ref": "#/$defs/time_utc"},
+        "row_index": {"type": "integer", "minimum": 0}
+      }
+    },
+    "rig_state": {
+      "type": "object", "additionalProperties": false,
+      "required": ["before", "at", "after"],
+      "properties": {
+        "before": {"$ref": "#/$defs/rig_state"},
+        "at": {"$ref": "#/$defs/rig_state"},
+        "after": {"$ref": "#/$defs/rig_state"}
+      }
+    },
+    "context": {"type": "string"},
+    "evidence": {
+      "description": "Exact CSV cells: verify_grounding() checks each one against the file.",
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["column", "time_utc", "value", "role"],
+        "properties": {
+          "column": {"type": "string"},
+          "time_utc": {"$ref": "#/$defs/time_utc"},
+          "value": {"type": ["number", "string"]},
+          "role": {"enum": ["at_event", "window_max", "window_min", "first_bad"]}
+        }
+      }
+    },
+    "statistics": {
+      "description": "Recomputed over [window[0], window[1]] (look-back, plus look-ahead for some events) from the CSV: verify_grounding() recomputes them.",
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["column", "stat", "window", "value", "samples"],
+        "properties": {
+          "column": {"type": "string"},
+          "stat": {"enum": ["min", "max", "mean"]},
+          "window": {"type": "array", "items": {"$ref": "#/$defs/time_utc"}, "minItems": 2, "maxItems": 2},
+          "value": {"$ref": "#/$defs/number_or_null"},
+          "samples": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
+    "explanation": {"type": "string", "minLength": 1},
+    "likely_causes": {"type": "array", "items": {"type": "string"}},
+    "recommended_actions": {"type": "array", "items": {"type": "string"}},
+    "grounding": {
+      "type": "object", "additionalProperties": false,
+      "required": ["csv", "time_range", "columns"],
+      "properties": {
+        "csv": {"type": "string"},
+        "time_range": {"type": "array", "items": {"$ref": "#/$defs/time_utc"}, "minItems": 2, "maxItems": 2},
+        "columns": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "inference_ms": {"type": "number", "minimum": 0}
+  }
+}

@@ -6,5 +6,7 @@ setuptools<81
 pandas>=2.0
 matplotlib>=3.7
 pytest>=8.0
+# validates the Edge-AI JSON (edge_ai/schema)
+jsonschema>=4.18
 # linter (pinned so local and CI give the same result): ruff check .
 ruff==0.17.8
