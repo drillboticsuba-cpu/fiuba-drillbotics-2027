@@ -1,0 +1,170 @@
+# Continuous integration.
+#
+# Backend jobs:
+#   backend-lint   ruff static checks
+#   backend-tests  full pytest suite (unit + OPC UA integration) on several
+#                  Python and asyncua versions
+#   backend-e2e    runs the README flow as real processes: the practice
+#                  OPC UA server + `python main.py`, then checks the CSV
+#
+# To add a frontend later, copy the commented `frontend` job at the bottom.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A new push to the same branch/PR cancels the previous run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  backend-lint:
+    name: Backend · lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ruff
+        run: pip install "$(grep -E '^ruff' requirements.txt)"
+      - name: Ruff
+        run: ruff check . --output-format github
+
+  backend-tests:
+    name: Backend · tests (py${{ matrix.python }}, asyncua ${{ matrix.asyncua }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+        asyncua: ["latest"]
+        include:
+          # Also keep the older asyncua line working (it is what many setups have).
+          - python: "3.11"
+            asyncua: "1.x"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          if [ "${{ matrix.asyncua }}" = "1.x" ]; then pip install "asyncua>=1.1,<2"; fi
+          pip show asyncua | grep -E '^(Name|Version)'
+      - name: Pytest
+        run: pytest -v --junitxml=reports/junit.xml
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-py${{ matrix.python }}-asyncua-${{ matrix.asyncua }}
+          path: reports/junit.xml
+          if-no-files-found: ignore
+
+  backend-e2e:
+    name: Backend · end-to-end (practice server + main.py)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Start practice OPC UA server
+        run: |
+          nohup python -m tests.practice_server > server.log 2>&1 &
+          echo $! > server.pid
+          # Wait until the server accepts connections on port 4840 (max 30 s).
+          python - <<'EOF'
+          import socket, sys, time
+          for _ in range(60):
+              try:
+                  socket.create_connection(("127.0.0.1", 4840), timeout=1).close()
+                  print("practice server is up")
+                  sys.exit(0)
+              except OSError:
+                  time.sleep(0.5)
+          sys.exit("practice server did not start")
+          EOF
+
+      - name: Run control loop
+        run: timeout 120 python main.py --seconds 15 | tee main.log
+
+      - name: Check results
+        run: |
+          grep -q "signals found:" main.log
+          python - <<'EOF'
+          import csv, sys
+          rows = list(csv.DictReader(open("runs/drilling_timeseries.csv", encoding="utf-8")))
+          print(f"{len(rows)} rows logged")
+          if len(rows) < 10:
+              sys.exit("expected at least 10 rows (1 Hz for 15 s)")
+          if not all(r["time_utc"].endswith("Z") for r in rows):
+              sys.exit("timestamps must be UTC ISO-8601 ending in Z")
+          if not any(float(r["wob_sp_kN"] or 0) > 0 for r in rows):
+              sys.exit("the loop never sent a WOB set-point")
+          print("e2e OK")
+          EOF
+
+      - name: Stop practice server
+        if: always()
+        run: kill "$(cat server.pid)" 2>/dev/null || true
+
+      - name: Upload run artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-run
+          path: |
+            runs/
+            main.log
+            server.log
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  # Frontend (Team E) — template, uncomment once hmi/ has a package.json.
+  # The backend-e2e job above produces runs/drilling_timeseries.csv; a frontend
+  # e2e job can reuse the same "start practice server + main.py" steps to test
+  # the live connection (decision D-009).
+  # ---------------------------------------------------------------------------
+  # frontend:
+  #   name: Frontend · build and tests
+  #   runs-on: ubuntu-latest
+  #   timeout-minutes: 10
+  #   defaults:
+  #     run:
+  #       working-directory: hmi
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-node@v4
+  #       with:
+  #         node-version: "22"
+  #         cache: npm
+  #         cache-dependency-path: hmi/package-lock.json
+  #     - run: npm ci
+  #     - run: npm run lint
+  #     - run: npm test
+  #     - run: npm run build

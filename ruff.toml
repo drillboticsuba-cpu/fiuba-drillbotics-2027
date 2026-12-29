@@ -1,0 +1,12 @@
+# Linter configuration (used locally and in CI: `ruff check .`).
+target-version = "py311"
+line-length = 130
+
+[lint]
+# E/W: pycodestyle · F: pyflakes (unused imports/variables, undefined names)
+# B: bugbear (common bugs) · I: import order
+select = ["E", "W", "F", "B", "I"]
+
+[lint.per-file-ignores]
+# Compact test setup lines like `c = FakeClock(); s = make(c)` are intentional.
+"tests/*" = ["E702"]
