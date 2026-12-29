@@ -1,0 +1,24 @@
+# Secret scanning (gitleaks), run by CI on the full git history.
+# Local check:  docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --config /repo/.gitleaks.toml --redact
+# Default gitleaks rules + rules for the credentials this project actually uses.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "openlab-credentials"
+description = "OpenLab user / API key / license with a value (they belong in .env, never in the repo)"
+regex = '''(?i)\bOPENLAB_(?:USER|APIKEY|API_KEY|LICENSE)\b["']?\s*[:=]\s*["']?([^\s"'#]{4,})'''
+secretGroup = 1
+keywords = ["openlab_"]
+
+[[rules]]
+id = "openlab-login-script"
+description = "Literal credentials in an OpenLab login script (openlab.http_client(username=..., apikey=..., licenseguid=...))"
+regex = '''(?i)\b(?:apikey|licenseguid)\s*=\s*["']([^"']{8,})["']'''
+secretGroup = 1
+keywords = ["apikey", "licenseguid"]
+
+[allowlist]
+description = "Templates with empty values"
+paths = ['''\.env\.example$''']

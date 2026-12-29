@@ -5,8 +5,12 @@
 #   backend-tests  full pytest suite (unit + OPC UA integration) on several
 #                  Python and asyncua versions
 #   backend-e2e    runs the README flow as real processes: the practice
-#                  OPC UA server + `python main.py`, checks the CSV and
-#                  generates the report figures from it
+#                  OPC UA server + `python main.py`, checks the CSV, generates
+#                  the report figures, the End-of-Well report and the event
+#                  explanations, measures latencies and runs a link-loss drill
+#
+# Security job:
+#   secret-scan    gitleaks over the full git history (.gitleaks.toml)
 #
 # To add a frontend later, copy the commented `frontend` job at the bottom.
 
@@ -31,6 +35,20 @@ env:
   PYTHONUNBUFFERED: "1"
 
 jobs:
+  secret-scan:
+    name: Security · secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # full history: a secret removed later is still in the old commits
+      # The Docker image (not gitleaks-action, which needs a paid license for organizations).
+      - name: Gitleaks (full history)
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
+            git /repo --config /repo/.gitleaks.toml --redact --no-banner --verbose --exit-code 1
+
   backend-lint:
     name: Backend · lint
     runs-on: ubuntu-latest
@@ -137,6 +155,44 @@ jobs:
       - name: Generate report figures
         run: python docs/figures/make_figures.py --csv runs/drilling_timeseries.csv --out runs/figures
 
+      - name: End-of-Well report (fails if the CSV integrity check fails)
+        run: python -m reporting.eow --csv runs/drilling_timeseries.csv --out runs/eow --strict
+
+      - name: Explain-This-Event (schema + grounding checked)
+        run: python -m edge_ai.explain --csv runs/drilling_timeseries.csv --all --out runs/explanations.json
+
+      - name: Measure latencies (probe round trip + step response)
+        run: timeout 60 python -m interface.latency --out runs/latency.json
+
+      # Real processes: kill the server mid-run and start it again. The loop must
+      # trip, keep logging at 1 Hz, reconnect and stay latched in the safe state.
+      - name: Link-loss drill
+        run: |
+          timeout 120 python main.py --seconds 30 --csv runs/link_drill.csv > link_drill.log 2>&1 &
+          MAIN=$!
+          sleep 10
+          kill "$(cat server.pid)"
+          sleep 5
+          nohup python -m tests.practice_server > server2.log 2>&1 &
+          echo $! > server.pid
+          wait $MAIN
+          python - <<'EOF'
+          import csv, sys
+          rows = list(csv.DictReader(open("runs/link_drill.csv", encoding="utf-8")))
+          events = [r["event"] for r in rows]
+          lost = next((i for i, e in enumerate(events) if "LINK_LOST" in e), None)
+          back = next((i for i, e in enumerate(events) if "LINK_RESTORED" in e), None)
+          if lost is None or back is None or back < lost:
+              sys.exit(f"expected LINK_LOST then LINK_RESTORED, got lost={lost} restored={back}")
+          if not all(r["state"] == "SAFE" for r in rows[lost:]):
+              sys.exit("the safe state must stay latched after the reconnection")
+          if not rows[-1]["bit_depth_m"]:
+              sys.exit("no measurements after the reconnection")
+          print(f"link drill OK: lost at row {lost}, restored at row {back}, {len(rows)} rows")
+          EOF
+          python -m reporting.eow --csv runs/link_drill.csv --out runs/eow_link_drill --strict --no-figure
+          python -m edge_ai.explain --csv runs/link_drill.csv --event LINK_LOST --out runs/explain_link_lost.json
+
       - name: Stop practice server
         if: always()
         run: kill "$(cat server.pid)" 2>/dev/null || true
@@ -150,6 +206,8 @@ jobs:
             runs/
             main.log
             server.log
+            server2.log
+            link_drill.log
           if-no-files-found: ignore
 
   # ---------------------------------------------------------------------------
