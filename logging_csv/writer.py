@@ -17,7 +17,10 @@ from pathlib import Path
 COLUMNS = [
     "time_utc", "bit_depth_m", "hole_depth_m", "wob_kN", "rpm", "torque_kNm",
     "spp_MPa", "flow_in_Lmin", "flow_out_Lmin", "rop_mh", "hookload_kN",
-    "wob_sp_kN", "rpm_sp", "flow_sp_Lmin", "state", "event",
+    "bit_rpm", "ecd_kgm3",
+    "wob_sp_kN", "rpm_sp", "flow_sp_Lmin",
+    "layer", "ccs_MPa", "mse_MPa", "ssi",      # derived: formation layer at the bit, CCS, surface MSE, SSI
+    "state", "event",
 ]
 
 

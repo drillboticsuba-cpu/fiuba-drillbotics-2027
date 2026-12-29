@@ -44,7 +44,8 @@ def test_discovers_all_signals():
             return set(plant.nodes)
     roles = with_server(t)
     assert {"rpm_sp", "wob_sp", "flow_sp", "drill_enable", "torque", "spp",
-            "flow_in", "flow_out", "bit_depth", "hookload", "hole_depth", "rop"} <= roles
+            "flow_in", "flow_out", "bit_depth", "hookload", "hole_depth", "rop",
+            "bit_rpm", "ecd"} <= roles
 
 
 def test_does_not_mistake_measurement_for_setpoint():
@@ -53,6 +54,7 @@ def test_does_not_mistake_measurement_for_setpoint():
             return {r: (await n.read_browse_name()).Name for r, n in plant.nodes.items()}
     names = with_server(t)
     assert names["flow_in"] == "FlowRateIn" and names["flow_sp"] == "FlowRateSetPoint"
+    assert names["bit_rpm"] == "BitRotationalSpeed" and names["rpm_sp"] == "RotationalSpeedSetPoint"
 
 
 def test_missing_required_signal_does_not_start():
@@ -93,3 +95,7 @@ def test_full_loop_writes_csv_and_ends_safe(tmp_path):
     assert len(rows) >= 10
     assert rows[-1]["time_utc"].endswith("Z")
     assert enable is False
+    assert rows[-1]["layer"] == "1"                                   # bit starts below the shoe
+    assert float(rows[-1]["ccs_MPa"]) == pytest.approx(41.0, abs=1.0)
+    assert float(rows[-1]["ssi"]) < 0.8                               # no stick-slip at nominal point
+    assert not any(e.kind == "TRIP" for e in sup.events)

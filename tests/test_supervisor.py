@@ -63,3 +63,81 @@ def test_safe_state_latched_until_reset():
         assert s.authorize({"wob_sp": 50})["wob_sp"] == 0
     s.reset("operator")
     assert not s.safe_state
+
+
+# ---------- measurement limits ----------
+from safety.supervisor import MeasurementLimit  # noqa: E402
+
+
+def drilling_supervisor(clock, **meas):
+    s = SafetySupervisor(
+        limits={"rpm_sp": Limit(0, 200), "drill_enable": Limit(0, 1)},
+        safe_setpoints={"rpm_sp": 0, "drill_enable": 0},
+        watchdog_timeout_s=100, clock=clock, measurement_limits=meas)
+    s.reset("test")
+    return s
+
+
+def test_torque_limit_follows_top_drive_envelope():
+    lim = MeasurementLimit(max=36.0, max_power_kw=452.4)
+    assert lim.bounds(rpm=60)[1] == 36.0                          # constant-torque regime
+    assert lim.bounds(rpm=200)[1] == pytest.approx(21.6, abs=0.01)  # constant-power regime
+    assert lim.bounds(rpm=None)[1] == 36.0
+
+
+def test_measurement_trip_needs_persistence():
+    c = FakeClock()
+    s = drilling_supervisor(c, spp=MeasurementLimit(max=28.0, persist_s=2.0))
+    assert s.check_measurements({"spp": 29.0}, dt=1.0) == []      # 1 s out: not yet
+    assert not s.safe_state
+    assert s.check_measurements({"spp": 29.0}, dt=1.0) == ["spp"]
+    assert s.safe_state and "spp" in s.safe_reason
+
+
+def test_isolated_spike_does_not_trip():
+    c = FakeClock()
+    s = drilling_supervisor(c, spp=MeasurementLimit(max=28.0, persist_s=2.0))
+    s.check_measurements({"spp": 29.0})
+    s.check_measurements({"spp": 20.0})                            # back in range: counter resets
+    s.check_measurements({"spp": 29.0})
+    assert not s.safe_state
+
+
+def test_torque_trip_depends_on_rpm():
+    c = FakeClock()
+    s = drilling_supervisor(c, torque=MeasurementLimit(max=36.0, max_power_kw=452.4))
+    s.limits["rpm_sp"].max_rate = None
+    s.authorize({"rpm_sp": 60, "drill_enable": 1})
+    s.check_measurements({"torque": 30.0})
+    assert not s.safe_state                                        # 30 < 36 at 60 rev/min
+    s.authorize({"rpm_sp": 200, "drill_enable": 1})
+    s.check_measurements({"torque": 30.0})
+    assert s.safe_state                                            # 30 > 21.6 at 200 rev/min
+
+
+def test_warn_limit_logs_once_and_does_not_trip():
+    c = FakeClock()
+    s = drilling_supervisor(c, flow_in=MeasurementLimit(min=1200, action="warn", only_when_drilling=True))
+    s.authorize({"rpm_sp": 0, "drill_enable": 1})
+    for _ in range(3):
+        assert s.check_measurements({"flow_in": 900}) == ["flow_in"]
+    assert not s.safe_state
+    assert sum(e.kind == "WARN" for e in s.events) == 1
+
+
+def test_only_when_drilling_is_ignored_while_not_drilling():
+    c = FakeClock()
+    s = drilling_supervisor(c, flow_in=MeasurementLimit(min=1200, action="warn", only_when_drilling=True))
+    s.authorize({"rpm_sp": 0, "drill_enable": 0})
+    assert s.check_measurements({"flow_in": 0}) == []
+
+
+def test_missing_measurement_is_ignored():
+    c = FakeClock()
+    s = drilling_supervisor(c, spp=MeasurementLimit(max=28.0))
+    assert s.check_measurements({}) == []
+
+
+def test_invalid_action_is_rejected():
+    with pytest.raises(ValueError):
+        MeasurementLimit(max=1, action="shutdown")

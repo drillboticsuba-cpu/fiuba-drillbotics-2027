@@ -3,17 +3,23 @@
 Golden rule of the architecture: the controller PROPOSES set-points and the
 supervisor AUTHORIZES. No command reaches the simulator without passing here.
 
-It does four things:
+It does five things:
   1. Hard limits: clamps each set-point to [minimum, maximum].
   2. Rate of change: does not allow jumps larger than `max_rate` per second.
-  3. Watchdog: if the loop stops "beating", it goes to safe state.
-  4. Latched safe state: once triggered, it is only left through an explicit
+  3. Measurement limits: if a measurement (torque, SPP, flow...) stays out of
+     range for `persist_s`, it trips to safe state or raises a warning.
+     The torque limit follows the top-drive envelope: constant up to the knee,
+     then constant power (report §6.2, Fig. 6.2b).
+  4. Watchdog: if the loop stops "beating", it goes to safe state.
+  5. Latched safe state: once triggered, it is only left through an explicit
      reset() by the operator (never on its own).
 
-The real limits are defined by Teams A, B and C (see config/config.yaml).
+The limits come from the Phase I report §6.5 (see config/config.yaml and
+docs/limits.md).
 """
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 
@@ -23,6 +29,27 @@ class Limit:
     min: float
     max: float
     max_rate: float | None = None  # units per second; None = no limit
+
+
+@dataclass
+class MeasurementLimit:
+    min: float | None = None
+    max: float | None = None
+    max_power_kw: float | None = None   # torque only: cap = min(max, P / ω), ω from the rpm set-point
+    persist_s: float = 0.0              # seconds out of range before acting
+    action: str = "trip"                # "trip" -> safe state · "warn" -> event only
+    only_when_drilling: bool = False    # checked only while drilling is enabled
+
+    def __post_init__(self):
+        if self.action not in ("trip", "warn"):
+            raise ValueError(f"action must be 'trip' or 'warn', not {self.action!r}")
+
+    def bounds(self, rpm: float | None = None) -> tuple[float | None, float | None]:
+        hi = self.max
+        if self.max_power_kw is not None and rpm and rpm > 0:
+            cap = self.max_power_kw / (rpm * 2 * math.pi / 60.0)      # kW / (rad/s) = kN·m
+            hi = cap if hi is None else min(hi, cap)
+        return self.min, hi
 
 
 @dataclass
@@ -37,6 +64,7 @@ class SafetySupervisor:
     limits: dict[str, Limit]
     safe_setpoints: dict[str, float]
     watchdog_timeout_s: float = 5.0
+    measurement_limits: dict[str, MeasurementLimit] = field(default_factory=dict)
     clock: callable = time.monotonic
     events: list[Event] = field(default_factory=list)
 
@@ -46,13 +74,16 @@ class SafetySupervisor:
         self._heartbeat = self.clock()
         self.safe_state = True          # ALWAYS start in safe state
         self.safe_reason = "startup"
+        self._out_for: dict[str, float] = {}   # seconds each measurement has been out of range
+        self._warned: set[str] = set()
 
     # ---------- construction from config ----------
     @classmethod
     def from_config(cls, cfg: dict) -> "SafetySupervisor":
         lim = {k: Limit(**v) for k, v in cfg["limits"].items()}
+        meas = {k: MeasurementLimit(**v) for k, v in cfg.get("measurement_limits", {}).items()}
         return cls(limits=lim, safe_setpoints=dict(cfg["safe_state"]),
-                   watchdog_timeout_s=cfg.get("watchdog_s", 5.0))
+                   watchdog_timeout_s=cfg.get("watchdog_s", 5.0), measurement_limits=meas)
 
     # ---------- watchdog ----------
     def heartbeat(self) -> None:
@@ -79,6 +110,41 @@ class SafetySupervisor:
         self.safe_state = False
         self.safe_reason = ""
         self._last_t = None  # rate limiting restarts from safe values
+
+    # ---------- measurement limits ----------
+    @property
+    def drilling(self) -> bool:
+        return not self.safe_state and bool(self._last.get("drill_enable", 0))
+
+    def check_measurements(self, measured: dict[str, float], dt: float = 1.0) -> list[str]:
+        """Check measurements against their limits; call once per loop cycle.
+
+        Returns the names of the limits violated (after persistence) in this call.
+        A "trip" limit latches the safe state; a "warn" limit logs one WARN event
+        per excursion.
+        """
+        rpm = self._last.get("rpm_sp")
+        violated = []
+        for name, lim in self.measurement_limits.items():
+            value = measured.get(name)
+            lo, hi = lim.bounds(rpm)
+            out = value is not None and (not lim.only_when_drilling or self.drilling) and (
+                (lo is not None and value < lo) or (hi is not None and value > hi))
+            if not out:
+                self._out_for[name] = 0.0
+                self._warned.discard(name)
+                continue
+            self._out_for[name] = self._out_for.get(name, 0.0) + dt
+            if self._out_for[name] < lim.persist_s:
+                continue
+            violated.append(name)
+            detail = f"{name} = {value:.2f} out of [{_fmt(lo)}, {_fmt(hi)}]"
+            if lim.action == "trip":
+                self.trip(f"measurement limit: {detail}")
+            elif name not in self._warned:
+                self._log("WARN", detail)
+                self._warned.add(name)
+        return violated
 
     # ---------- command filtering ----------
     def authorize(self, proposed: dict[str, float]) -> dict[str, float]:
@@ -111,3 +177,7 @@ class SafetySupervisor:
 
     def _log(self, kind: str, detail: str) -> None:
         self.events.append(Event(self.clock(), kind, detail))
+
+
+def _fmt(x: float | None) -> str:
+    return "-" if x is None else f"{x:.2f}"

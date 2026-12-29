@@ -8,8 +8,9 @@
 endpoint: "opc.tcp://127.0.0.1:4840/drillbotics/"
 timeout_s: 5
 loop_period_s: 1.0        # nominal loop period (to be agreed with Team C)
-watchdog_s: 5.0           # if the loop does not beat within this time -> safe state
+watchdog_s: 3.0           # if the loop does not beat within this time -> safe state (Team A test params §5)
 csv: "runs/drilling_timeseries.csv"
+well_model: "config/well_gsj.yaml"   # formation, fluid, drillstring and rig parameters
 
 # Signals discovered by meaning (D-WIS). All keywords must appear in the node
 # name. Adjust once the official server is known.
@@ -30,16 +31,32 @@ signals:
   hookload:     {keywords: [hookload],             unit: "kN",  required: false}
   hole_depth:   {keywords: [hole, depth],          unit: "m",   required: false}
   rop:          {keywords: [rop],                  unit: "m/h", required: false}
+  bit_rpm:      {keywords: [bit, rotational],      unit: "rev/min", required: false, exclude: [setpoint]}
+  ecd:          {keywords: [ecd],                  unit: "kg/m3",   required: false, exclude: [setpoint]}
 
-# Hard limits and rate of change per second. PROVISIONAL: defined by A, B and C.
+# Set-point hard limits and rate of change per second.
+# Values from the Phase I report §6.5 / Table 6.2 (where it differs from Team A's
+# test parameters, the report wins). Sources and pending confirmations: docs/limits.md.
+# tests/test_config_consistency.py recomputes them from config/well_gsj.yaml.
 limits:
-  rpm_sp:       {min: 0,    max: 180,  max_rate: 10}
-  wob_sp:       {min: 0,    max: 120,  max_rate: 5}
-  flow_sp:      {min: 0,    max: 3000, max_rate: 200}
-  drill_enable: {min: 0,    max: 1}
+  rpm_sp:       {min: 0, max: 180,  max_rate: 10}    # top drive 0–200; 180 = Team A safety cap
+  wob_sp:       {min: 0, max: 95.6, max_rate: 5}     # sinusoidal buckling 119.5 kN / SF 1.25
+  flow_sp:      {min: 0, max: 2400, max_rate: 150}   # pump max and ramp rate (Table 6.2)
+  drill_enable: {min: 0, max: 1}
+
+# Measurement limits checked every cycle. "trip" -> safe state, "warn" -> event only.
+measurement_limits:
+  # Controller soft cap = 90 % of the top-drive envelope: 36.0 kN·m up to 120 rev/min,
+  # then constant power 452.4 kW (21.6 kN·m at 200 rev/min). Report §6.5-2, Fig. 6.2b.
+  torque:  {max: 36.0, max_power_kw: 452.4, persist_s: 2.0, action: trip}
+  # 28 MPa = Team A cap, ~10 % margin under the 31 MPa pump rating (Table 6.2).
+  spp:     {max: 28.0, persist_s: 2.0, action: trip}
+  # Q_min for hole cleaning (report §6.5-4). A warning, not a trip: tripping on low
+  # flow would stop the pumps' own recovery. Only while drilling.
+  flow_in: {min: 1200, persist_s: 10.0, action: warn, only_when_drilling: true}
 
 # Safe state. PROVISIONAL until decision D-007 with Team C:
-# drilling off, no weight or rotation, minimum circulation.
+# drilling off, no weight or rotation, circulation above Q_min (1200 L/min).
 safe_state:
   drill_enable: 0
   wob_sp: 0
@@ -51,5 +68,12 @@ alarms:
   flow_threshold_Lmin: 180
   flow_warmup_s: 60
   flow_persistence_s: 5
+  # Stick-Slip Index from bit RPM (Team A test params §5); window in loop cycles.
+  ssi_window: 10
+  ssi_warning: 0.8
+  ssi_critical: 1.0
+  # Fallback when bit RPM is not available: peak-to-peak surface torque.
   torque_window_s: 5
   torque_threshold_kNm: 1.5
+  # ECD outside the mud window at the bit for this long -> safe state.
+  geopressure_persist_s: 5

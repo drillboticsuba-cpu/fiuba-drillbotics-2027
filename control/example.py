@@ -16,7 +16,7 @@ class SimpleController:
     wob_step_kN: float = 0.6       # how much WOB rises per cycle
     rpm_nominal: float = 120.0
     rpm_max: float = 160.0
-    flow_Lmin: float = 2400.0
+    flow_Lmin: float = 1800.0      # nominal operating point of the report (§6.5)
     wob_kN: float = 10.0
     rpm: float = 110.0
 

@@ -7,8 +7,10 @@ Run:      python -m tests.practice_server
 Endpoint: opc.tcp://127.0.0.1:4840/drillbotics/
 
 It has toy physics (not a real model): torque rises with WOB and RPM, flow out
-follows flow in with a delay (as when pumps start) and depth advances if
-drilling is enabled and there is weight on bit.
+follows flow in with a delay (as when pumps start), depth advances if drilling
+is enabled and there is weight on bit, bit RPM oscillates (stick-slip) with high
+WOB and low RPM, and ECD rises with flow (~1254 kg/m³ at 1800 L/min, report §6.5).
+The bit starts just below the casing shoe (1200 m), at the top of the open hole.
 """
 from __future__ import annotations
 
@@ -28,10 +30,12 @@ SIGNALS = {
     "StandpipePressure": ("MPa", 0.0, False),
     "FlowRateIn": ("L/min", 0.0, False),
     "FlowRateOut": ("L/min", 0.0, False),
-    "BitDepth": ("m", 2450.0, False),
-    "HoleDepth": ("m", 2450.0, False),
+    "BitDepth": ("m", 1250.0, False),
+    "HoleDepth": ("m", 1250.0, False),
     "Hookload": ("kN", 900.0, False),
     "ROPSurface": ("m/h", 0.0, False),
+    "BitRotationalSpeed": ("rev/min", 0.0, False),
+    "ECD": ("kg/m3", 1180.0, False),
 }
 
 
@@ -78,9 +82,11 @@ async def serve(url: str = "opc.tcp://127.0.0.1:4840/drillbotics/",
             q_out += (q_in - q_out) * min(1.0, dt / 15.0)      # return: ~15 s delay
             drilling = on and wob > 0 and rpm > 0
             rop = 0.25 * wob * math.sqrt(max(rpm, 0)) / 10 if drilling else 0.0   # m/h, toy
-            depth = await val("BitDepth", 2450.0) + rop / 3600 * dt
-            osc = 2.0 if (wob > 60 and rpm < 100) else 0.3          # high weight and low rotation -> stick-slip
+            depth = await val("BitDepth", 1250.0) + rop / 3600 * dt
+            stick = wob > 60 and rpm < 100                          # high weight and low rotation -> stick-slip
+            osc = 2.0 if stick else 0.3
             torque = (0.12 * wob + 0.02 * rpm + osc * math.sin(t * 1.3)) if drilling else 0.01 * rpm
+            bit_rpm = rpm * (1 + (1.0 if stick else 0.1) * math.sin(t * 1.3)) if drilling else rpm
             await put("FlowRateIn", q_in)
             await put("FlowRateOut", q_out)
             await put("SurfaceTorque", max(0.0, torque))
@@ -89,6 +95,8 @@ async def serve(url: str = "opc.tcp://127.0.0.1:4840/drillbotics/",
             await put("BitDepth", depth)
             await put("HoleDepth", max(depth, await val("HoleDepth", depth)))
             await put("Hookload", 900.0 - (wob if drilling else 0.0))
+            await put("BitRotationalSpeed", max(0.0, bit_rpm))
+            await put("ECD", 1180.0 + 2.284e-5 * q_in ** 2)
             t += dt
             await asyncio.sleep(dt)
 

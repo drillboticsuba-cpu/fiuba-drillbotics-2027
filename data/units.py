@@ -80,6 +80,7 @@ ALIASES = {
     "Pa": {"Pa"},
     "m": {"m"},
     "m/h": {"m/h"},
+    "kg/m3": {"kg/m3", "kg/m³", "kg.m-3"},
     "bool": {"bool", "boolean", ""},
 }
 
