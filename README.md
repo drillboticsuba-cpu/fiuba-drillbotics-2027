@@ -14,15 +14,18 @@ through a **safety supervisor**.
 
 ```
 config/        configuration without secrets (endpoint, signals, limits, alarms)
+               and well_gsj.yaml: well, formation, drillstring and rig parameters
 interface/     OPC UA client + D-WIS signal discovery                    (Team D)
 data/          unit conversions                                          (Team D)
+models/        well, hydraulics, drillstring and bit models (report Ch. 6) (A + B)
 safety/        safety supervisor and alarm detectors                     (D + C)
 logging_csv/   CSV run log, UTC time                                     (Team D)
 control/       control logic; includes a simple example                  (Team C)
 hmi/           operator interface                                        (Team E)
 sandbox/       tests with the direct OpenLab API (NOT the real system)
 tests/         practice OPC UA server and automated tests
-docs/          architecture, decisions and how to contribute
+docs/          architecture, decisions, safety limits and how to contribute
+docs/figures/  report figures generated from config/ and a run CSV
 main.py        main loop
 ```
 
@@ -57,6 +60,15 @@ python main.py --seconds 60                # terminal 2: our system
 This produces `runs/drilling_timeseries.csv` and prints the supervisor events at
 the end.
 
+**Generate the report figures** (Fig. 6.1, Fig. 6.2b and the run telemetry for §10.2):
+
+```bash
+python docs/figures/make_figures.py --csv runs/drilling_timeseries.csv
+```
+
+They are saved in `runs/figures/`. Every number comes from `config/`, so the
+figures always match what the system enforces.
+
 **3. Try OpenLab (sandbox)**: see [`sandbox/openlab/README.md`](sandbox/openlab/README.md).
 
 ## Continuous integration
@@ -86,8 +98,9 @@ pytest
 - **Nothing of the real system on top of the OpenLab API.** That stays in `sandbox/`:
   the competition evaluates the connection via OPC UA + D-WIS (2027 guidelines, §7.2).
 - **Every command goes through `safety/supervisor.py`.**
-- Limits, thresholds and safe state in `config/config.yaml` are **provisional** until
-  Teams A, B and C define them.
+- Limits come from the Phase I report §6.5 and Team A's test parameters; where they
+  disagree, the report wins. Sources and pending confirmations: [`docs/limits.md`](docs/limits.md).
+  Change a well parameter only in `config/well_gsj.yaml`: CI checks that the limits still match it.
 
 ## Status
 
@@ -95,7 +108,10 @@ pytest
 - [x] OPC UA client with D-WIS discovery, tested against the practice server
 - [x] Safety supervisor, flow and torque alarms, CSV log, with tests
 - [ ] Test against the official Docker image (pending publication)
-- [ ] Final limits and safe state (A, B, C)
+- [x] Well, hydraulics, drillstring and bit models reproducing the report numbers, with tests
+- [x] Supervisor checks measurements: torque envelope, SPP, low flow, ECD window, Stick-Slip Index
+- [x] Report figures generated from the same parameters
+- [ ] Limits confirmed by Teams A and B (see `docs/limits.md`) and final safe state (D-007)
 - [ ] OPC UA subscriptions at 5–10 Hz (today: direct read every cycle)
 - [ ] Official CSV column template
 - [x] CI with GitHub Actions: lint, tests and end-to-end run
