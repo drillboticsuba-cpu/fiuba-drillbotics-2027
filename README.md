@@ -61,7 +61,13 @@ python main.py --seconds 60                # terminal 2: our system
 ```
 
 This produces `runs/drilling_timeseries.csv` and prints the supervisor events at
-the end.
+the end. The practice server computes ROP, torque, SPP, ECD and hookload with the
+report's models for the synthetic GSJ well. Options:
+
+```bash
+python -m tests.practice_server --start-depth 1572.8      # start 0.55 m above the layer 1/2 contact
+python -m tests.practice_server --influx-at 120           # influx (kick) of 400 L/min after 120 s
+```
 
 **Generate the report figures** (Fig. 6.1, Fig. 6.2b and the run telemetry for §10.2):
 

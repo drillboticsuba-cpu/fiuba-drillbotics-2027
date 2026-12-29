@@ -92,6 +92,7 @@ Values and sources: [limits.md](limits.md).
 | ECD | Outside [pore pressure, fracture/shoe limit] at the bit depth | Safe state | §3.4, §6.1 |
 | Bit RPM | Stick-Slip Index ≥ 0.8 warning, ≥ 1.0 controller mitigates; surface-torque oscillation if bit RPM is not available | Event / mitigation | §3.3 |
 | Loop heartbeat | No beat for 3 s | Safe state | §4.2 |
+| Flow in before drilling | Below 1200 L/min, or for less than 5 s | Drilling held (interlock, start gate) | §6.5-4 |
 | OPC UA link | Error, or server silent for 3 s; round trip above 250 ms is a warning | Safe state, reconnect, stay latched | §4.2, §7.2 |
 
 To add: pit volume, hookload/overpull, MPD choke, DLS from surveys (see limits.md).
