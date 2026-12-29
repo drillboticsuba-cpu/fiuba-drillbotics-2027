@@ -29,8 +29,9 @@ matches the engineering calculation fails CI.
 | SPP (trip) | **28.0 MPa** | 28 | 31.0 pump rating | [P] cap leaves ~10 % margin under the [R] rating |
 | Flow in, low (warning) | **1200 L/min**, only while drilling | 1400 | 1200 (§6.5-4) | Q_min = 1041 × SF 1.15. A warning, not a trip: stopping the pumps would make hole cleaning worse |
 | ECD window (trip) | Pore pressure ≤ ECD ≤ min(Fg, shoe limit 1447.5 kg/m³) at the bit | Pp, Fg, shoe limit | §3.4, §6.1 | Kick / losses. Only if the server publishes an ECD signal |
-| Stick-Slip Index | warning **0.8**, critical **1.0** (critical makes the controller mitigate) | 0.8 / 1.0 | "0.5–1.0 moderate, ≥ 1.0 stick-slip" (§3.3) | [P] thresholds. Computed from bit RPM; if bit RPM is not available, surface-torque oscillation is used instead |
+| Stick-Slip Index | warning **0.8**, critical **1.0** (critical makes the controller mitigate) | 0.8 / 1.0 | "0.5–1.0 moderate, ≥ 1.0 stick-slip" (§3.3) | [P] thresholds. Computed from bit RPM over a 10 s window (every 5 Hz subscription sample); if bit RPM is not available, surface-torque oscillation is used instead |
 | Watchdog | **3.0 s** | 3.0 | — | Only source |
+| OPC UA link silent (trip) | **3.0 s** (`link.timeout_s`); round trip > 250 ms = warning | — | — | Same value as the loop watchdog. A probe has 0.5 s to answer, so one cycle still fits in 1 s |
 | Safe state | Drilling off, WOB 0, RPM 0, **1500 L/min** | — | "lift off bottom, keep minimum circulation" (§3.5) | Kept above Q_min. Lifting off bottom is pending (D-007) |
 
 Every measurement limit has a persistence (`persist_s`), so a single noisy sample

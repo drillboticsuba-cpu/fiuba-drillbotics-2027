@@ -15,11 +15,14 @@ through a **safety supervisor**.
 ```
 config/        configuration without secrets (endpoint, signals, limits, alarms)
                and well_gsj.yaml: well, formation, drillstring and rig parameters
-interface/     OPC UA client + D-WIS signal discovery                    (Team D)
+interface/     OPC UA client (subscriptions, link watchdog, reconnection),
+               D-WIS signal discovery and latency measurement             (Team D)
 data/          unit conversions                                          (Team D)
 models/        well, hydraulics, drillstring and bit models (report Ch. 6) (A + B)
-safety/        safety supervisor and alarm detectors                     (D + C)
+safety/        safety supervisor, alarm detectors and 3-level alarm manager (D + C)
 logging_csv/   CSV run log, UTC time                                     (Team D)
+reporting/     End-of-Well report from the run CSV                       (Team D)
+edge_ai/       Explain-This-Event: read-only, grounded to the run CSV     (Team D)
 control/       control logic; includes a simple example                  (Team C)
 hmi/           operator interface                                        (Team E)
 sandbox/       tests with the direct OpenLab API (NOT the real system)
@@ -69,6 +72,28 @@ python docs/figures/make_figures.py --csv runs/drilling_timeseries.csv
 They are saved in `runs/figures/`. Every number comes from `config/`, so the
 figures always match what the system enforces.
 
+**After a run** (everything is recomputed from the CSV):
+
+```bash
+python -m reporting.eow --csv runs/drilling_timeseries.csv       # End-of-Well report -> runs/eow/
+python -m edge_ai.explain --csv runs/drilling_timeseries.csv --all --out runs/explanations.json
+python -m edge_ai.explain --csv runs/drilling_timeseries.csv --event STICK_SLIP   # one event
+```
+
+The EOW report checks the CSV format (UTC ISO-8601 with ms, ≥ 1 Hz), and lists
+KPIs, trips, the alarm chronology, maxima vs. limits, MSE vs. CCS per layer and the
+OPC UA link statistics. Explain-This-Event writes JSON (schema in
+`edge_ai/schema/`) whose numbers are checked against the CSV before it is saved.
+
+**Measure latencies** against a running server (for the report, §7.2):
+
+```bash
+python -m interface.latency                  # -> runs/latency.json
+```
+
+It moves set-points (through the supervisor, drilling disabled): with the official
+server, only with the operator's go-ahead.
+
 **3. Try OpenLab (sandbox)**: see [`sandbox/openlab/README.md`](sandbox/openlab/README.md).
 
 ## Continuous integration
@@ -79,9 +104,10 @@ Every push to `main` and every pull request runs [GitHub Actions](.github/workfl
 |---|---|
 | Backend · lint | `ruff check .` (rules in `ruff.toml`) |
 | Backend · tests | `pytest` on Python 3.11, 3.12 and 3.13, with asyncua 3.x and 1.x |
-| Backend · end-to-end | Starts the practice server, runs `python main.py --seconds 15` and checks the CSV |
+| Backend · end-to-end | Starts the practice server, runs `python main.py --seconds 15`, checks the CSV, builds the figures, the EOW report and the event explanations, measures latencies, and runs a link-loss drill (kills and restarts the server mid-run) |
+| Security · secret scan | [gitleaks](https://github.com/gitleaks/gitleaks) over the full git history, with the rules in `.gitleaks.toml` (includes OpenLab credentials) |
 
-Test reports and the e2e run's CSV and logs are attached to each run as artifacts.
+Test reports and the e2e run's CSV, reports and logs are attached to each run as artifacts.
 The workflow has a commented `frontend` job ready for when `hmi/` gets a web app.
 
 Run the same checks locally before pushing:
@@ -89,15 +115,18 @@ Run the same checks locally before pushing:
 ```bash
 ruff check .
 pytest
+docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --config /repo/.gitleaks.toml --redact
 ```
 
 ## Important rules
 
 - **No secrets in the repo.** Credentials go in `.env` or the system keyring.
-  `.env`, `config.local.yaml` and run CSVs are in `.gitignore`.
+  `.env`, `config.local.yaml` and run CSVs are in `.gitignore`, and CI scans the whole
+  history for secrets. If one was ever committed, rotate it: deleting the file is not enough.
 - **Nothing of the real system on top of the OpenLab API.** That stays in `sandbox/`:
   the competition evaluates the connection via OPC UA + D-WIS (2027 guidelines, §7.2).
-- **Every command goes through `safety/supervisor.py`.**
+- **Every command goes through `safety/supervisor.py`** (the latency tool too).
+  `edge_ai/` never sends commands: it cannot even import the OPC UA client (a test checks it).
 - Limits come from the Phase I report §6.5 and Team A's test parameters; where they
   disagree, the report wins. Sources and pending confirmations: [`docs/limits.md`](docs/limits.md).
   Change a well parameter only in `config/well_gsj.yaml`: CI checks that the limits still match it.
@@ -112,9 +141,14 @@ pytest
 - [x] Supervisor checks measurements: torque envelope, SPP, low flow, ECD window, Stick-Slip Index
 - [x] Report figures generated from the same parameters
 - [ ] Limits confirmed by Teams A and B (see `docs/limits.md`) and final safe state (D-007)
-- [ ] OPC UA subscriptions at 5–10 Hz (today: direct read every cycle)
+- [x] OPC UA subscriptions at 5 Hz (direct read as fallback), link watchdog, reconnection with latched safe state
+- [x] Latency measurement (probe round trip per cycle in the CSV, step response tool)
+- [x] Alarm manager (INFO / WARNING / CRITICAL with hysteresis) and End-of-Well report
+- [x] Edge-AI skeleton: Explain-This-Event, rule-based, JSON schema, grounding check
+- [x] Secret scanning in CI
+- [ ] Latencies measured on the official server
 - [ ] Official CSV column template
-- [x] CI with GitHub Actions: lint, tests and end-to-end run
+- [x] CI with GitHub Actions: lint, tests, end-to-end run, link-loss drill and secret scan
 - [ ] Dashboard (Team E)
 
 ## References

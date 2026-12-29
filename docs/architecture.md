@@ -13,13 +13,14 @@
 
 | Layer | Folder | Responsibility | Team |
 |---|---|---|---|
-| 1. OPC UA + D-WIS interface | `interface/` | Connect, discover signals, read and write | D |
+| 1. OPC UA + D-WIS interface | `interface/` | Connect, discover signals, subscribe, read and write; link probe and reconnection | D |
 | 2. Data | `data/` | Units, UTC time, quality | D |
 | 3a. Models | `models/` | Well, formation, hydraulics, drillstring and bit models (report Ch. 6) | A + B (+D) |
 | 3b. Estimation and control | `control/` | Propose set-points | C (+A) |
-| 4. Safety supervisor | `safety/` | Set-point and measurement limits, rate of change, watchdog, safe state | D + C |
+| 4. Safety supervisor | `safety/` | Set-point and measurement limits, rate of change, loop and link watchdogs, safe state; alarm levels | D + C |
 | 5. Logging | `logging_csv/` | CSV ≥ 1 Hz, UTC with milliseconds | D |
 | 6. HMI | `hmi/` | What the operator sees and decides | E |
+| Offline | `reporting/`, `edge_ai/` | End-of-Well report and Explain-This-Event, from the CSV only (read-only) | D |
 
 All well, formation, fluid, drillstring and rig parameters live in one file,
 [`config/well_gsj.yaml`](../config/well_gsj.yaml). The models, the safety-limit checks
@@ -34,11 +35,38 @@ simulator without going through `SafetySupervisor.authorize()`.
 1. Connect to the endpoint (from `config/config.yaml`).
 2. Browse the server and match each signal by name, unit and permissions.
    If a required one is missing, the system **does not start** and reports which one.
-3. Write safe values (drilling off).
-4. Release the safe state (in competition: operator confirmation).
-5. Loop: read → interpret (alarms, layer, CCS, MSE) → check measurement limits →
-   propose → authorize → write → log.
-6. On end, Ctrl+C or error: write the safe state again.
+3. Subscribe to the measurements at `subscription_hz` (D-006; 0 = read them directly).
+4. Write safe values (drilling off).
+5. Release the safe state (in competition: operator confirmation).
+6. Loop at `loop_period_s`: probe the link → read → interpret (alarms, layer, CCS,
+   MSE, SSI over every subscription sample) → check measurement limits → propose →
+   authorize → write → alarm levels → log.
+7. On end, Ctrl+C or error: write the safe state again (if the server is reachable).
+
+### When the OPC UA link fails (D-018)
+
+Each cycle reads the server clock (`Server_ServerStatus_CurrentTime`) and logs the
+round trip (`rtt_ms`). Any OPC UA / network error, or a server silent for more than
+`link.timeout_s` (3 s), trips the supervisor. The loop keeps its schedule and logs a
+row every cycle (`LINK_LOST`, CRITICAL) while it reconnects in the background:
+rediscover, resubscribe, write the safe state again (`LINK_RESTORED`). The safe state
+**stays latched**: only the operator releases it. CI tests this with real processes
+(the link-loss drill kills and restarts the practice server mid-run).
+
+### Alarms (D-019)
+
+Detectors, measurement limits and the link watchdog emit raw events every cycle.
+`safety/alarm_manager.py` turns them into episodes with a level (INFO / WARNING /
+CRITICAL, from `alarm_manager` in `config.yaml`) and a clear-time hysteresis, so a
+flickering condition is one alarm, not one per second. The CSV has the highest
+active level and the active alarms; the End-of-Well report rebuilds the chronology.
+
+### After the run: EOW report and Edge-AI (D-020)
+
+`reporting/eow.py` and `edge_ai/` work on the CSV only. Explain-This-Event answers
+"why did this happen?" with JSON that cites exact CSV cells and window statistics,
+and `verify_grounding()` re-reads the CSV to check every number. `edge_ai/` cannot
+import the OPC UA client or the loop, so it can never actuate.
 
 ## What the 2027 guidelines (v1.2, 23/10/2026) require and where it is covered
 
@@ -47,9 +75,9 @@ simulator without going through `SafetySupervisor.authorize()`.
 | Client of the dockerized OPC UA server with D-WIS | §7.2 | `interface/client.py` |
 | Hard-coding node IDs is forbidden; verify read/write at startup | §7.2 | `interface/discovery.py` |
 | CSV ≥ 1 Hz, UTC ISO-8601 with ms | §7.2 | `logging_csv/writer.py` |
-| Document loop period and latencies | §7.2 | `PlantInterface.measure_latency()` (still to be used with the official server) |
+| Document loop period and latencies | §7.2 | `python -m interface.latency` → `runs/latency.json` (probe RTT + step dead time, through the supervisor); `rtt_ms`/`read_ms` per cycle in the CSV |
 | Modular design with APIs | §7.6 | folder structure |
-| No secrets in repos, offline AI | §3 | `.gitignore`, `.env` |
+| No secrets in repos, offline AI | §3 | `.gitignore`, `.env`, gitleaks in CI (`.gitleaks.toml`); `edge_ai/` runs offline on the CSV |
 
 ## Safety signals watched by the supervisor
 
@@ -64,5 +92,6 @@ Values and sources: [limits.md](limits.md).
 | ECD | Outside [pore pressure, fracture/shoe limit] at the bit depth | Safe state | §3.4, §6.1 |
 | Bit RPM | Stick-Slip Index ≥ 0.8 warning, ≥ 1.0 controller mitigates; surface-torque oscillation if bit RPM is not available | Event / mitigation | §3.3 |
 | Loop heartbeat | No beat for 3 s | Safe state | §4.2 |
+| OPC UA link | Error, or server silent for 3 s; round trip above 250 ms is a warning | Safe state, reconnect, stay latched | §4.2, §7.2 |
 
 To add: pit volume, hookload/overpull, MPD choke, DLS from surveys (see limits.md).

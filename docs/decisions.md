@@ -3,7 +3,7 @@
 | ID | Decision | Alternatives | Criterion | Status |
 |---|---|---|---|---|
 | D-003 | Python 3.11+ with `asyncua` | C#/.NET (OPC Foundation), MATLAB | Open source, zero cost, easy for other majors | Proposed |
-| D-006 | OPC UA subscriptions at 5–10 Hz, direct read as fallback | Periodic read only | Latency and load | Proposed (today: direct read) |
+| D-006 | OPC UA subscriptions at 5–10 Hz, direct read as fallback | Periodic read only | Latency and load | Adopted: 5 Hz (`subscription_hz`; 0 = direct read). Measured on the practice server: probe p95 ≈ 3 ms; to measure on the official one |
 | D-007 | Safe state: drilling OFF, WOB 0, RPM 0, minimum circulation | Stop rotation / keep circulating / pull off bottom | Well safety | **Pending with Team C** |
 | D-008 | Deployment: Python virtual environment | Our own Docker container | Reproducibility on test day | Pending |
 | D-009 | Communication to the dashboard | Same process / WebSocket / REST | Latency and simplicity for E | Pending with Team E |
@@ -15,5 +15,10 @@
 | D-015 | Well and rig parameters in one YAML (`config/well_gsj.yaml`), read by models, tests and figures | Numbers in each script / notebook | One place to change, so figures and limits cannot drift apart | Adopted |
 | D-016 | Measurement limits with persistence; low flow is a warning, not a trip | Instant trips on every limit | A noisy sample must not stop the run; stopping the pumps on low flow makes hole cleaning worse | Adopted |
 | D-017 | SSI from bit RPM normalized by surface RPM; surface-torque oscillation as fallback | Raw formula / torque only | An RPM ramp from the controller must not look like stick-slip | Adopted |
+| D-018 | Link watchdog: a server-clock probe every cycle; silent for > `link.timeout_s` (3 s) or any OPC UA error -> trip; reconnect in the background (rediscover + resubscribe), write the safe state again and stay latched | Rely on asyncua's own keep-alive / stop the program / resume automatically | The loop keeps logging at 1 Hz during the outage; resuming on its own after an outage is unsafe: only the operator releases it | Adopted |
+| D-019 | Alarm manager with 3 levels (INFO / WARNING / CRITICAL) and clear-time hysteresis per level; levels in `config.yaml` | Show raw detector events | A condition flickering around its threshold is one episode, not one alarm per second (alarm flooding) | Adopted, **levels and times pending with Team C** |
+| D-020 | Edge-AI as a read-only layer over the run CSV: rule-based Explain-This-Event, JSON schema, every cited number verified against the CSV | A language model that reads live signals / commands | Explanations that cannot invent data and an AI that can never actuate; a model can later reword `explanation` only | Adopted (skeleton) |
+| D-021 | Secret scanning with the gitleaks Docker image (pinned v8.30.1), full history, custom OpenLab rules | gitleaks-action (license for organizations) / GitHub secret scanning only | Free, the same command locally and in CI, catches the credentials this project uses | Adopted |
+| D-022 | Discovery skips namespace 0 | Browse the whole address space | The standard `Server` object has thousands of nodes and no process signals; discovery (and each reconnection) went from ~1.5 s to ~0.2 s | Adopted, **to confirm with the official server** |
 
 To add a decision: a new row with the next ID, in a pull request.
