@@ -1,16 +1,16 @@
-"""Descubrimiento de señales por su significado (D-WIS).
+"""Signal discovery by meaning (D-WIS).
 
-La guía 2027 (§7.2) prohíbe fijar identificadores de nodo: hay que recorrer el
-servidor, emparejar cada señal por nombre y unidad, y verificar permisos de
-lectura/escritura al iniciar. Si falta una señal obligatoria, no se arranca.
+The 2027 guidelines (§7.2) forbid hard-coding node identifiers: the server must
+be browsed, each signal matched by name and unit, and read/write permissions
+verified at startup. If a required signal is missing, the system does not start.
 
-Los criterios de búsqueda viven en config/config.yaml, no en el código, porque
-el día de la prueba las señales pueden cambiar.
+The search criteria live in config/config.yaml, not in the code, because the
+signals may change on test day.
 
-IMPORTANTE: la forma exacta en que el servidor oficial expone la semántica
-D-WIS (nombres, propiedades, unidades) se confirma cuando Drillbotics publique la
-imagen Docker. Por ahora se lee la unidad de una propiedad "Unit" o de la
-propiedad estándar OPC UA "EngineeringUnits".
+IMPORTANT: the exact way the official server exposes D-WIS semantics (names,
+properties, units) will be confirmed when Drillbotics publishes the Docker
+image. For now the unit is read from a "Unit" property or from the standard
+OPC UA "EngineeringUnits" property.
 """
 from __future__ import annotations
 
@@ -23,12 +23,12 @@ from data.units import same_unit
 
 @dataclass
 class SignalSpec:
-    role: str               # nombre interno: torque, rpm_sp, ...
-    keywords: list[str]     # todas deben aparecer en el nombre del nodo
-    unit: str               # unidad esperada
-    write: bool = False     # True si es un set-point
+    role: str               # internal name: torque, rpm_sp, ...
+    keywords: list[str]     # all must appear in the node name
+    unit: str               # expected unit
+    write: bool = False     # True if it is a set-point
     required: bool = True
-    exclude: list[str] = ()  # palabras que NO deben aparecer (evita confundir medición con set-point)
+    exclude: list[str] = ()  # words that must NOT appear (avoids mistaking a measurement for a set-point)
 
 
 class MissingSignals(RuntimeError):
@@ -36,7 +36,7 @@ class MissingSignals(RuntimeError):
 
 
 def specs_from_config(cfg: dict) -> list[SignalSpec]:
-    return [SignalSpec(role=r, **v) for r, v in cfg["senales"].items()]
+    return [SignalSpec(role=r, **v) for r, v in cfg["signals"].items()]
 
 
 async def node_unit(node: Node) -> str | None:
@@ -51,7 +51,7 @@ async def node_unit(node: Node) -> str | None:
 
 
 async def all_variables(root: Node) -> list[Node]:
-    """Recorre el árbol completo y devuelve los nodos que son variables."""
+    """Walk the whole tree and return the nodes that are variables."""
     found, stack = [], [root]
     while stack:
         node = stack.pop()
@@ -63,7 +63,7 @@ async def all_variables(root: Node) -> list[Node]:
 
 
 async def discover(root: Node, specs: list[SignalSpec]) -> tuple[dict[str, Node], list[str]]:
-    """Devuelve ({rol: nodo}, [avisos]). Lanza MissingSignals si falta una obligatoria."""
+    """Return ({role: node}, [notes]). Raise MissingSignals if a required one is missing."""
     matched: dict[str, Node] = {}
     notes: list[str] = []
     for node in await all_variables(root):
@@ -77,21 +77,21 @@ async def discover(root: Node, specs: list[SignalSpec]) -> tuple[dict[str, Node]
                 continue
             unit = await node_unit(node)
             if not same_unit(unit, spec.unit):
-                notes.append(f"{spec.role}: '{name}' coincide en nombre pero la unidad es {unit!r}, se esperaba {spec.unit!r}")
+                notes.append(f"{spec.role}: '{name}' matches by name but its unit is {unit!r}, expected {spec.unit!r}")
                 continue
             access = await node.get_user_access_level()
             if spec.write and ua.AccessLevel.CurrentWrite not in access:
-                notes.append(f"{spec.role}: '{name}' no se puede escribir")
+                notes.append(f"{spec.role}: '{name}' is not writable")
                 continue
             if not spec.write and ua.AccessLevel.CurrentRead not in access:
-                notes.append(f"{spec.role}: '{name}' no se puede leer")
+                notes.append(f"{spec.role}: '{name}' is not readable")
                 continue
             matched[spec.role] = node
 
     missing = [s.role for s in specs if s.required and s.role not in matched]
     optional_missing = [s.role for s in specs if not s.required and s.role not in matched]
     if optional_missing:
-        notes.append(f"opcionales no encontradas: {sorted(optional_missing)}")
+        notes.append(f"optional signals not found: {sorted(optional_missing)}")
     if missing:
-        raise MissingSignals(f"No se arranca: faltan señales obligatorias {sorted(missing)}. Avisos: {notes}")
+        raise MissingSignals(f"Not starting: missing required signals {sorted(missing)}. Notes: {notes}")
     return matched, notes

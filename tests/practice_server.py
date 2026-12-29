@@ -1,14 +1,14 @@
-"""Servidor OPC UA de práctica que imita al de Drillbotics.
+"""Practice OPC UA server that mimics the Drillbotics one.
 
-Sirve para desarrollar y probar sin la imagen oficial. Los nombres de las
-señales son ILUSTRATIVOS: los reales se confirman con el servidor oficial.
+Used to develop and test without the official image. Signal names are
+ILLUSTRATIVE: the real ones will be confirmed with the official server.
 
-Correr:   python -m tests.servidor_practica
+Run:      python -m tests.practice_server
 Endpoint: opc.tcp://127.0.0.1:4840/drillbotics/
 
-Tiene una física de juguete (no es un modelo real): el torque sube con WOB y RPM,
-el caudal de salida sigue al de entrada con retraso (como al arrancar bombas) y
-la profundidad avanza si la perforación está habilitada y hay peso.
+It has toy physics (not a real model): torque rises with WOB and RPM, flow out
+follows flow in with a delay (as when pumps start) and depth advances if
+drilling is enabled and there is weight on bit.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import random
 
 from asyncua import Server
 
-# nombre: (unidad, valor inicial, escribible)
+# name: (unit, initial value, writable)
 SIGNALS = {
     "RotationalSpeedSetPoint": ("rev/min", 0.0, True),
     "WOBSetPoint": ("kN", 0.0, True),
@@ -40,13 +40,13 @@ async def serve(url: str = "opc.tcp://127.0.0.1:4840/drillbotics/",
                 drop: set[str] | None = None,
                 ready: asyncio.Event | None = None,
                 dt: float = 0.2) -> None:
-    """Levanta el servidor. `drop` saca señales (para probar 'señal faltante')."""
+    """Start the server. `drop` removes signals (to test 'missing signal')."""
     drop = drop or set()
     server = Server()
     await server.init()
     server.set_endpoint(url)
-    server.set_server_name("Servidor de practica Drillbotics UBA")
-    idx = await server.register_namespace("urn:uba:drillbotics:practica")
+    server.set_server_name("Drillbotics UBA practice server")
+    idx = await server.register_namespace("urn:uba:drillbotics:practice")
     rig = await server.nodes.objects.add_object(idx, "Rig")
     n = {}
     for name, (unit, value, writable) in SIGNALS.items():
@@ -74,12 +74,12 @@ async def serve(url: str = "opc.tcp://127.0.0.1:4840/drillbotics/",
             wob = await val("WOBSetPoint")
             q_sp = await val("FlowRateSetPoint")
             on = bool(await val("DrillingEnable", False))
-            q_in += (q_sp - q_in) * min(1.0, dt / 2.0)         # bombas: ~2 s
-            q_out += (q_in - q_out) * min(1.0, dt / 15.0)      # retorno: ~15 s de retraso
+            q_in += (q_sp - q_in) * min(1.0, dt / 2.0)         # pumps: ~2 s
+            q_out += (q_in - q_out) * min(1.0, dt / 15.0)      # return: ~15 s delay
             drilling = on and wob > 0 and rpm > 0
-            rop = 0.25 * wob * math.sqrt(max(rpm, 0)) / 10 if drilling else 0.0   # m/h, juguete
+            rop = 0.25 * wob * math.sqrt(max(rpm, 0)) / 10 if drilling else 0.0   # m/h, toy
             depth = await val("BitDepth", 2450.0) + rop / 3600 * dt
-            osc = 2.0 if (wob > 60 and rpm < 100) else 0.3          # mucho peso y poca rotación -> stick-slip
+            osc = 2.0 if (wob > 60 and rpm < 100) else 0.3          # high weight and low rotation -> stick-slip
             torque = (0.12 * wob + 0.02 * rpm + osc * math.sin(t * 1.3)) if drilling else 0.01 * rpm
             await put("FlowRateIn", q_in)
             await put("FlowRateOut", q_out)
@@ -94,7 +94,7 @@ async def serve(url: str = "opc.tcp://127.0.0.1:4840/drillbotics/",
 
 
 if __name__ == "__main__":
-    print("Servidor de práctica en opc.tcp://127.0.0.1:4840/drillbotics/  (Ctrl+C para salir)")
+    print("Practice server at opc.tcp://127.0.0.1:4840/drillbotics/  (Ctrl+C to exit)")
     try:
         asyncio.run(serve())
     except KeyboardInterrupt:

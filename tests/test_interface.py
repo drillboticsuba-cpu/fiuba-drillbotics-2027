@@ -1,4 +1,4 @@
-"""Pruebas de integración contra el servidor de práctica (OPC UA real, en memoria)."""
+"""Integration tests against the practice server (real OPC UA, in memory)."""
 import asyncio
 import csv
 import socket
@@ -8,7 +8,7 @@ import pytest
 from interface.client import PlantInterface
 from interface.discovery import MissingSignals
 from main import load_config, run
-from tests.servidor_practica import serve
+from tests.practice_server import serve
 
 
 def free_port() -> int:
@@ -18,7 +18,7 @@ def free_port() -> int:
 
 
 def with_server(coro_fn, drop=None):
-    """Levanta el servidor de práctica en un puerto libre, corre la prueba y lo apaga."""
+    """Start the practice server on a free port, run the test and shut it down."""
     async def scenario():
         url = f"opc.tcp://127.0.0.1:{free_port()}/drillbotics/"
         stop, ready = asyncio.Event(), asyncio.Event()
@@ -38,7 +38,7 @@ def cfg_for(url):
     return cfg
 
 
-def test_descubre_todas_las_senales():
+def test_discovers_all_signals():
     async def t(url):
         async with PlantInterface(cfg_for(url)) as plant:
             return set(plant.nodes)
@@ -47,7 +47,7 @@ def test_descubre_todas_las_senales():
             "flow_in", "flow_out", "bit_depth", "hookload", "hole_depth", "rop"} <= roles
 
 
-def test_no_confunde_medicion_con_setpoint():
+def test_does_not_mistake_measurement_for_setpoint():
     async def t(url):
         async with PlantInterface(cfg_for(url)) as plant:
             return {r: (await n.read_browse_name()).Name for r, n in plant.nodes.items()}
@@ -55,7 +55,7 @@ def test_no_confunde_medicion_con_setpoint():
     assert names["flow_in"] == "FlowRateIn" and names["flow_sp"] == "FlowRateSetPoint"
 
 
-def test_si_falta_una_senal_obligatoria_no_arranca():
+def test_missing_required_signal_does_not_start():
     async def t(url):
         async with PlantInterface(cfg_for(url)):
             pass
@@ -63,7 +63,7 @@ def test_si_falta_una_senal_obligatoria_no_arranca():
         with_server(t, drop={"SurfaceTorque"})
 
 
-def test_si_falta_una_opcional_avisa_y_arranca():
+def test_missing_optional_signal_warns_and_starts():
     async def t(url):
         async with PlantInterface(cfg_for(url)) as plant:
             return plant.notes
@@ -71,7 +71,7 @@ def test_si_falta_una_opcional_avisa_y_arranca():
     assert any("rop" in n for n in notes)
 
 
-def test_escribe_y_lee_setpoints():
+def test_writes_and_reads_setpoints():
     async def t(url):
         async with PlantInterface(cfg_for(url)) as plant:
             await plant.write({"rpm_sp": 120, "drill_enable": 1})
@@ -79,14 +79,14 @@ def test_escribe_y_lee_setpoints():
     assert with_server(t) == (120.0, True)
 
 
-def test_lazo_completo_genera_csv_y_termina_seguro(tmp_path):
-    out = tmp_path / "corrida.csv"
+def test_full_loop_writes_csv_and_ends_safe(tmp_path):
+    out = tmp_path / "run.csv"
 
     async def t(url):
         cfg = cfg_for(url)
-        cfg["periodo_lazo_s"] = 0.1
+        cfg["loop_period_s"] = 0.1
         sup = await run(cfg, seconds=1.5, csv_path=str(out))
-        async with PlantInterface(cfg) as plant:            # tras el lazo: estado seguro escrito
+        async with PlantInterface(cfg) as plant:            # after the loop: safe state written
             return sup, await plant.nodes["drill_enable"].read_value()
     sup, enable = with_server(t)
     rows = list(csv.DictReader(open(out, encoding="utf-8")))

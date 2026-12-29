@@ -1,10 +1,10 @@
-# HMI · Interfaz del operador (Equipo E)
+# HMI · Operator interface (Team E)
 
-Lugar de trabajo del Equipo E. Punto de partida sugerido:
+Team E's workspace. Suggested starting point:
 
-1. Un primer dashboard que **lea el CSV** de una corrida (`corridas/drilling_timeseries.csv`)
-   y muestre parámetros, trayectoria y alarmas.
-2. Después, conectarlo en vivo al lazo (decisión D-009: mismo proceso, WebSocket o REST).
+1. A first dashboard that **reads the CSV** of a run (`runs/drilling_timeseries.csv`)
+   and shows parameters, trajectory and alarms.
+2. Then, connect it live to the loop (decision D-009: same process, WebSocket or REST).
 
-Referencias: bocetos de las 7 pantallas en Figma y el doc del Equipo E en el Drive.
-Columnas disponibles del CSV: ver `logging_csv/writer.py` (`COLUMNAS`).
+References: sketches of the 7 screens in Figma and Team E's doc in the Drive.
+Available CSV columns: see `logging_csv/writer.py` (`COLUMNS`).

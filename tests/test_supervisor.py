@@ -18,48 +18,48 @@ def make(clock):
         watchdog_timeout_s=3, clock=clock)
 
 
-def test_arranca_en_estado_seguro():
+def test_starts_in_safe_state():
     c = FakeClock(); s = make(c)
     assert s.safe_state
     assert s.authorize({"wob_sp": 50, "rpm_sp": 120, "drill_enable": 1}) == {"wob_sp": 0, "rpm_sp": 0, "drill_enable": 0}
 
 
-def test_recorta_a_los_limites():
+def test_clamps_to_limits():
     c = FakeClock(); s = make(c); s.reset("test")
     s.limits["wob_sp"].max_rate = None
     out = s.authorize({"wob_sp": 500})
     assert out["wob_sp"] == 100
-    assert any(e.kind == "RECORTE" for e in s.events)
+    assert any(e.kind == "CLAMPED" for e in s.events)
 
 
-def test_limita_la_tasa_de_cambio():
+def test_limits_rate_of_change():
     c = FakeClock(); s = make(c); s.reset("test")
-    out1 = s.authorize({"rpm_sp": 120})          # parte de 0: primer ciclo dt=1 s
+    out1 = s.authorize({"rpm_sp": 120})          # starts from 0: first cycle dt=1 s
     assert out1["rpm_sp"] == pytest.approx(10)
     c.t += 1
     out2 = s.authorize({"rpm_sp": 120})
     assert out2["rpm_sp"] == pytest.approx(20)
 
 
-def test_rechaza_setpoints_sin_limite():
+def test_rejects_setpoints_without_limit():
     c = FakeClock(); s = make(c); s.reset("test")
     assert "flow_sp" not in s.authorize({"flow_sp": 2000})
 
 
-def test_watchdog_lleva_a_estado_seguro():
+def test_watchdog_triggers_safe_state():
     c = FakeClock(); s = make(c); s.reset("test")
     s.heartbeat()
-    c.t += 10                                    # el lazo dejó de latir
+    c.t += 10                                    # the loop stopped beating
     out = s.authorize({"wob_sp": 50})
     assert s.safe_state and "watchdog" in s.safe_reason
     assert out["wob_sp"] == 0
 
 
-def test_estado_seguro_queda_enclavado_hasta_reset():
+def test_safe_state_latched_until_reset():
     c = FakeClock(); s = make(c); s.reset("test")
     s.trip("kick")
     for _ in range(5):
         c.t += 1; s.heartbeat()
         assert s.authorize({"wob_sp": 50})["wob_sp"] == 0
-    s.reset("operador")
+    s.reset("operator")
     assert not s.safe_state

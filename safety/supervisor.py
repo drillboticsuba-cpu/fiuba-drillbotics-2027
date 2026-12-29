@@ -1,16 +1,16 @@
-"""Supervisor de seguridad.
+"""Safety supervisor.
 
-Regla de oro de la arquitectura: el controlador PROPONE set-points y el
-supervisor AUTORIZA. Ninguna orden llega al simulador sin pasar por acá.
+Golden rule of the architecture: the controller PROPOSES set-points and the
+supervisor AUTHORIZES. No command reaches the simulator without passing here.
 
-Hace cuatro cosas:
-  1. Límites duros: recorta cada set-point a [mínimo, máximo].
-  2. Tasa de cambio: no deja saltos más grandes que `max_rate` por segundo.
-  3. Watchdog: si el lazo deja de "latir", pasa a estado seguro.
-  4. Estado seguro enclavado: una vez activado, solo se sale con reset()
-     explícito del operador (nunca solo).
+It does four things:
+  1. Hard limits: clamps each set-point to [minimum, maximum].
+  2. Rate of change: does not allow jumps larger than `max_rate` per second.
+  3. Watchdog: if the loop stops "beating", it goes to safe state.
+  4. Latched safe state: once triggered, it is only left through an explicit
+     reset() by the operator (never on its own).
 
-Los límites reales los definen los equipos A, B y C (ver config/config.yaml).
+The real limits are defined by Teams A, B and C (see config/config.yaml).
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 class Limit:
     min: float
     max: float
-    max_rate: float | None = None  # unidades por segundo; None = sin límite
+    max_rate: float | None = None  # units per second; None = no limit
 
 
 @dataclass
@@ -44,45 +44,45 @@ class SafetySupervisor:
         self._last: dict[str, float] = dict(self.safe_setpoints)
         self._last_t: float | None = None
         self._heartbeat = self.clock()
-        self.safe_state = True          # se arranca SIEMPRE en estado seguro
-        self.safe_reason = "arranque"
+        self.safe_state = True          # ALWAYS start in safe state
+        self.safe_reason = "startup"
 
-    # ---------- construcción desde config ----------
+    # ---------- construction from config ----------
     @classmethod
     def from_config(cls, cfg: dict) -> "SafetySupervisor":
-        lim = {k: Limit(**v) for k, v in cfg["limites"].items()}
-        return cls(limits=lim, safe_setpoints=dict(cfg["estado_seguro"]),
+        lim = {k: Limit(**v) for k, v in cfg["limits"].items()}
+        return cls(limits=lim, safe_setpoints=dict(cfg["safe_state"]),
                    watchdog_timeout_s=cfg.get("watchdog_s", 5.0))
 
     # ---------- watchdog ----------
     def heartbeat(self) -> None:
-        """El lazo de control lo llama en cada ciclo."""
+        """Called by the control loop on every cycle."""
         self._heartbeat = self.clock()
 
     def check_watchdog(self) -> bool:
-        """Devuelve True si el lazo está vivo; si no, activa estado seguro."""
+        """Return True if the loop is alive; otherwise trigger safe state."""
         if self.clock() - self._heartbeat > self.watchdog_timeout_s:
-            self.trip("watchdog: el lazo de control no responde")
+            self.trip("watchdog: control loop not responding")
             return False
         return True
 
-    # ---------- estado seguro ----------
+    # ---------- safe state ----------
     def trip(self, reason: str) -> None:
         if not self.safe_state:
             self._log("TRIP", reason)
         self.safe_state = True
         self.safe_reason = reason
 
-    def reset(self, who: str = "operador") -> None:
-        """Salir del estado seguro: solo por acción explícita."""
-        self._log("RESET", f"estado seguro liberado por {who}")
+    def reset(self, who: str = "operator") -> None:
+        """Leave safe state: only by explicit action."""
+        self._log("RESET", f"safe state released by {who}")
         self.safe_state = False
         self.safe_reason = ""
-        self._last_t = None  # la tasa de cambio arranca de nuevo desde valores seguros
+        self._last_t = None  # rate limiting restarts from safe values
 
-    # ---------- filtrado de órdenes ----------
+    # ---------- command filtering ----------
     def authorize(self, proposed: dict[str, float]) -> dict[str, float]:
-        """Recibe lo que propone el control y devuelve lo que se puede enviar."""
+        """Take what the controller proposes and return what may be sent."""
         now = self.clock()
         self.check_watchdog()
         if self.safe_state:
@@ -95,15 +95,15 @@ class SafetySupervisor:
         for name, value in proposed.items():
             lim = self.limits.get(name)
             if lim is None:
-                self._log("RECHAZO", f"{name}: set-point sin límite definido, no se envía")
+                self._log("REJECTED", f"{name}: set-point has no defined limit, not sent")
                 continue
             v = min(lim.max, max(lim.min, float(value)))
             if v != value:
-                self._log("RECORTE", f"{name}: {value} -> {v} (límite {lim.min}..{lim.max})")
+                self._log("CLAMPED", f"{name}: {value} -> {v} (limit {lim.min}..{lim.max})")
             prev = self._last.get(name, v)
             if lim.max_rate is not None:
                 step = lim.max_rate * dt
-                v = min(prev + step, max(prev - step, v))   # rampa normal: no se registra como evento
+                v = min(prev + step, max(prev - step, v))   # normal ramp: not logged as an event
             out[name] = v
         self._last.update(out)
         self._last_t = now

@@ -1,25 +1,26 @@
-# Entornos y caché de Python
+# Python environments and cache
 .venv/
 venv/
 __pycache__/
 *.pyc
 .pytest_cache/
 
-# Secretos y configuración local: NUNCA al repo
+# Secrets and local configuration: NEVER in the repo
 .env
 config/config.local.yaml
 *.key
 
-# Resultados de corridas
+# Run outputs
+runs/
 corridas/
 *.csv
 *.las
 
-# Modelos entrenados y datos pesados
+# Trained models and heavy data
 *.joblib
 *.pkl
 
-# Editor y sistema
+# Editor and OS
 .vscode/
 .idea/
 .DS_Store

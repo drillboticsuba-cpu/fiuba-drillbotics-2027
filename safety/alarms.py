@@ -1,12 +1,12 @@
-"""Detectores de eventos para el supervisor.
+"""Event detectors for the supervisor.
 
-Se separan del control a propósito: detectan y avisan; la decisión de qué hacer
-la toma el supervisor (y los umbrales los define el Equipo C).
+They are kept separate from control on purpose: they detect and report; the
+supervisor decides what to do (and Team C defines the thresholds).
 
-Lección aprendida del primer prototipo con OpenLab: al arrancar las bombas, el
-caudal de salida tarda en igualar al de entrada. Comparar el valor instantáneo
-dispara una falsa alarma de kick/pérdida en los primeros segundos. Por eso el
-monitor de caudal tiene un período de estabilización y exige persistencia.
+Lesson learned from the first OpenLab prototype: when the pumps start, flow out
+takes a while to match flow in. Comparing the instantaneous value triggers a
+false kick/loss alarm in the first seconds. That is why the flow monitor has a
+warm-up period and requires persistence.
 """
 from __future__ import annotations
 
@@ -16,19 +16,19 @@ from dataclasses import dataclass, field
 
 @dataclass
 class FlowBalanceMonitor:
-    """Detecta kick (sale más de lo que entra) o pérdida (sale menos)."""
-    threshold_lpm: float = 180.0      # diferencia que se considera anormal
-    warmup_s: float = 60.0            # tiempo para estabilizar la circulación
-    persist_s: float = 5.0            # segundos seguidos fuera de rango para alarmar
-    flow_change_lpm: float = 100.0    # un cambio de caudal mayor reinicia la estabilización
+    """Detect a kick (more flows out than in) or a loss (less flows out)."""
+    threshold_lpm: float = 180.0      # difference considered abnormal
+    warmup_s: float = 60.0            # time for circulation to stabilize
+    persist_s: float = 5.0            # consecutive seconds out of range before alarming
+    flow_change_lpm: float = 100.0    # a larger flow change restarts the warm-up
     _since_change: float = field(default=0.0, init=False)
     _bad_for: float = field(default=0.0, init=False)
     _last_in: float | None = field(default=None, init=False)
 
     def update(self, flow_in_lpm: float, flow_out_lpm: float, dt: float = 1.0) -> str | None:
-        """Devuelve None, 'KICK' o 'PERDIDA'."""
+        """Return None, 'KICK' or 'LOSS'."""
         if self._last_in is None or abs(flow_in_lpm - self._last_in) > self.flow_change_lpm:
-            self._since_change = 0.0      # cambió el caudal de bombas: volver a esperar
+            self._since_change = 0.0      # pump flow changed: wait again
             self._bad_for = 0.0
         self._last_in = flow_in_lpm
         self._since_change += dt
@@ -41,15 +41,15 @@ class FlowBalanceMonitor:
         else:
             self._bad_for = 0.0
         if self._bad_for >= self.persist_s:
-            return "KICK" if diff > 0 else "PERDIDA"
+            return "KICK" if diff > 0 else "LOSS"
         return None
 
 
 @dataclass
 class TorqueOscillationMonitor:
-    """Detecta oscilaciones de torque compatibles con stick-slip."""
+    """Detect torque oscillations consistent with stick-slip."""
     window_s: int = 5
-    threshold_knm: float = 1.5        # amplitud pico a pico en la ventana
+    threshold_knm: float = 1.5        # peak-to-peak amplitude within the window
     _w: deque = field(default=None, init=False)
 
     def __post_init__(self):

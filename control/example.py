@@ -1,9 +1,9 @@
-"""Controlador de ejemplo (lugar de trabajo del Equipo C).
+"""Example controller (Team C's workspace).
 
-Solo PROPONE set-points; el supervisor de seguridad decide qué se envía.
-Lógica tomada y ordenada del primer prototipo del equipo con OpenLab:
-  - si hay oscilación de torque (posible stick-slip): bajar WOB 15 % y subir RPM;
-  - si no: subir WOB de a poco hacia el objetivo y volver la RPM a la nominal.
+It only PROPOSES set-points; the safety supervisor decides what gets sent.
+Logic taken and cleaned up from the team's first prototype with OpenLab:
+  - if there is torque oscillation (possible stick-slip): lower WOB 15 % and raise RPM;
+  - otherwise: raise WOB gradually towards the target and bring RPM back to nominal.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from dataclasses import dataclass
 @dataclass
 class SimpleController:
     wob_target_kN: float = 80.0
-    wob_step_kN: float = 0.6       # cuánto sube el WOB por ciclo
+    wob_step_kN: float = 0.6       # how much WOB rises per cycle
     rpm_nominal: float = 120.0
     rpm_max: float = 160.0
     flow_Lmin: float = 2400.0

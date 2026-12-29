@@ -1,9 +1,9 @@
-"""Interfaz OPC UA: la única puerta entre nuestro sistema y el simulador.
+"""OPC UA interface: the only gateway between our system and the simulator.
 
-Uso típico:
+Typical usage:
     async with PlantInterface(cfg) as plant:
         await plant.write_safe_defaults()
-        valores = await plant.read_all()
+        values = await plant.read_all()
         await plant.write({"rpm_sp": 120})
 """
 from __future__ import annotations
@@ -41,11 +41,11 @@ class PlantInterface:
         return [s.role for s in self.specs if not s.write and s.role in self.nodes]
 
     async def read_all(self) -> dict[str, float]:
-        """Lee todas las mediciones encontradas (lectura directa; a futuro, suscripción)."""
+        """Read all discovered measurements (direct read; subscription in the future)."""
         return {r: await self.nodes[r].read_value() for r in self.readable}
 
     async def write(self, setpoints: dict[str, float]) -> None:
-        """Escribe set-points YA autorizados por el supervisor."""
+        """Write set-points ALREADY authorized by the supervisor."""
         for role, value in setpoints.items():
             node = self.nodes.get(role)
             if node is None:
@@ -55,13 +55,14 @@ class PlantInterface:
                 value = bool(value)
             else:
                 value = float(value)
-            await node.write_value(ua.Variant(value, vtype))
+            # Pass the type separately (not a ua.Variant): asyncua 3.x rejects pre-built Variants.
+            await node.write_value(value, vtype)
 
     async def write_safe_defaults(self) -> None:
-        await self.write(self.cfg["estado_seguro"])
+        await self.write(self.cfg["safe_state"])
 
     async def measure_latency(self, role_sp: str, role_meas: str, delta: float, timeout_s: float = 10) -> float | None:
-        """Escalón chico en un set-point y cuánto tarda en verse en la medición (s)."""
+        """Apply a small step to a set-point and measure how long it takes to show up in the measurement (s)."""
         before = await self.nodes[role_meas].read_value()
         current = await self.nodes[role_sp].read_value()
         t0 = time.monotonic()

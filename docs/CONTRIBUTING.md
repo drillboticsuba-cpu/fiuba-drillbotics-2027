@@ -1,40 +1,40 @@
-# Cómo trabajamos
+# How we work
 
-## Ramas y pull requests
+## Branches and pull requests
 
-- `main` está protegida: nadie sube directo.
-- Cada tarea en una rama: `d/descubrimiento-dwis`, `c/control-stick-slip`, `e/dashboard-csv`
-  (prefijo = letra del equipo).
-- Al terminar: pull request con descripción corta de qué cambia y cómo se probó.
-- Lo revisa al menos **otra persona**. Las pruebas (`pytest`) tienen que pasar.
+- `main` is protected: nobody pushes directly.
+- Each task on its own branch: `d/dwis-discovery`, `c/stick-slip-control`, `e/csv-dashboard`
+  (prefix = team letter).
+- When done: a pull request with a short description of what changes and how it was tested.
+- Reviewed by at least **one other person**. The tests (`pytest`) must pass.
 
-## Issues y tablero
+## Issues and board
 
-- Una issue por tarea, con etiqueta de equipo: `A-perforacion`, `B-gemelo`,
-  `C-control`, `D-software`, `E-hmi`. Etiquetas extra útiles: `seguridad`, `bloqueado`,
-  `pregunta-comite`.
-- Tablero (GitHub Projects) con columnas: Por hacer · En curso · En revisión · Hecho.
+- One issue per task, with a team label: `A-drilling`, `B-twin`,
+  `C-control`, `D-software`, `E-hmi`. Useful extra labels: `safety`, `blocked`,
+  `committee-question`.
+- Board (GitHub Projects) with columns: To do · In progress · In review · Done.
 
-## Configuración del repositorio en GitHub (una sola vez)
+## GitHub repository setup (one time only)
 
-1. Crear la organización (p. ej. `drillbotics-uba`) y el repo **privado**.
-2. Settings → Branches → regla para `main`: exigir pull request y 1 aprobación.
-3. Crear las etiquetas de arriba.
-4. Invitar a los integrantes.
+1. Create the organization (e.g. `drillbotics-uba`) and a **private** repo.
+2. Settings → Branches → rule for `main`: require a pull request and 1 approval.
+3. Create the labels above.
+4. Invite the members.
 
-## Primer push
+## First push
 
 ```bash
 git init
 git add .
-git commit -m "Estructura inicial: interfaz OPC UA, supervisor, registro y pruebas"
+git commit -m "Initial structure: OPC UA interface, supervisor, logging and tests"
 git branch -M main
-git remote add origin https://github.com/<organizacion>/drillbotics-uba.git
+git remote add origin https://github.com/<organization>/drillbotics-uba.git
 git push -u origin main
 ```
 
-## Antes de cada commit
+## Before every commit
 
-- `pytest` en verde.
-- Nada de claves, `.env` ni CSV de corridas (ya están en `.gitignore`).
-- Si cambiaste límites o umbrales, decilo en el PR: afectan la seguridad.
+- `pytest` green.
+- No keys, `.env` or run CSVs (already in `.gitignore`).
+- If you changed limits or thresholds, say so in the PR: they affect safety.
