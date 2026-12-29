@@ -155,3 +155,48 @@ def test_link_timeout_defaults_to_watchdog():
     sup = SafetySupervisor(limits={}, safe_setpoints={}, watchdog_timeout_s=3.0)
     sup.reset()
     assert sup.check_link(3.0) and not sup.check_link(3.5)
+
+
+def interlocked(clock):
+    sup = make(clock)
+    sup.drill_flow_min, sup.drill_hold_s = 1200.0, 5.0
+    sup.reset()
+    return sup
+
+
+def test_drilling_interlock_holds_until_circulation_is_established():
+    clock = FakeClock()
+    sup = interlocked(clock)
+    proposal = {"wob_sp": 20, "rpm_sp": 60, "drill_enable": 1}
+    for flow in (0, 600, 1100, 1250, 1250, 1250, 1250):        # 4 s above Q_min: still held
+        clock.t += 1
+        sup.heartbeat()
+        sup.check_measurements({"flow_in": flow})
+        out = sup.authorize(proposal)
+        assert out["drill_enable"] == 0 and out["wob_sp"] == 0 and out["rpm_sp"] > 0   # rotation allowed
+    clock.t += 1
+    sup.check_measurements({"flow_in": 1250})
+    out = sup.authorize(proposal)
+    assert out["drill_enable"] == 1 and out["wob_sp"] == 5       # released; WOB ramps from 0
+    assert [e.kind for e in sup.events].count("INTERLOCK") == 1
+
+
+def test_interlock_is_a_start_gate_and_rearms_after_reset():
+    clock = FakeClock()
+    sup = interlocked(clock)
+    proposal = {"wob_sp": 20, "rpm_sp": 60, "drill_enable": 1}
+    for _ in range(6):
+        clock.t += 1
+        sup.heartbeat()
+        sup.check_measurements({"flow_in": 1500})
+        sup.authorize(proposal)
+    clock.t += 1
+    sup.heartbeat()
+    sup.check_measurements({"flow_in": 900})                    # flow dips while drilling
+    assert sup.authorize(proposal)["drill_enable"] == 1        # not stopped by the gate (warning only, D-016)
+    sup.trip("test")
+    sup.reset()
+    clock.t += 1
+    sup.heartbeat()
+    sup.check_measurements({"flow_in": 1500})
+    assert sup.authorize(proposal)["drill_enable"] == 0        # re-armed: needs hold_s again

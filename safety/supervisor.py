@@ -3,7 +3,7 @@
 Golden rule of the architecture: the controller PROPOSES set-points and the
 supervisor AUTHORIZES. No command reaches the simulator without passing here.
 
-It does six things:
+It does seven things:
   1. Hard limits: clamps each set-point to [minimum, maximum].
   2. Rate of change: does not allow jumps larger than `max_rate` per second.
   3. Measurement limits: if a measurement (torque, SPP, flow...) stays out of
@@ -15,6 +15,9 @@ It does six things:
      `link_timeout_s`, it goes to safe state (check_link).
   6. Latched safe state: once triggered, it is only left through an explicit
      reset() by the operator (never on its own).
+  7. Drilling interlock: drilling is enabled only after the measured flow in has
+     stayed above Q_min for `hold_s` (circulation established before weight goes
+     on the bit). It gates the start only: once drilling, low flow is a warning.
 
 The limits come from the Phase I report §6.5 (see config/config.yaml and
 docs/limits.md).
@@ -68,6 +71,8 @@ class SafetySupervisor:
     watchdog_timeout_s: float = 5.0
     measurement_limits: dict[str, MeasurementLimit] = field(default_factory=dict)
     link_timeout_s: float | None = None     # None = same as watchdog_timeout_s
+    drill_flow_min: float | None = None     # drilling interlock: flow in [L/min] needed to enable drilling
+    drill_hold_s: float = 0.0               # ... continuously, for this long
     clock: callable = time.monotonic
     events: list[Event] = field(default_factory=list)
 
@@ -79,6 +84,9 @@ class SafetySupervisor:
         self.safe_reason = "startup"
         self._out_for: dict[str, float] = {}   # seconds each measurement has been out of range
         self._warned: set[str] = set()
+        self._flow_ok_for = 0.0                 # seconds the flow in has been above drill_flow_min
+        self._drill_released = False            # interlock passed for the current drilling episode
+        self._interlock_logged = False
 
     # ---------- construction from config ----------
     @classmethod
@@ -86,9 +94,11 @@ class SafetySupervisor:
         """`clock`: seconds for rate limits and watchdog (a simulator passes its simulated time)."""
         lim = {k: Limit(**v) for k, v in cfg["limits"].items()}
         meas = {k: MeasurementLimit(**v) for k, v in cfg.get("measurement_limits", {}).items()}
+        lock = cfg.get("interlocks", {}).get("drilling", {})
         return cls(limits=lim, safe_setpoints=dict(cfg["safe_state"]),
                    watchdog_timeout_s=cfg.get("watchdog_s", 5.0), measurement_limits=meas,
-                   link_timeout_s=cfg.get("link", {}).get("timeout_s"), clock=clock)
+                   link_timeout_s=cfg.get("link", {}).get("timeout_s"),
+                   drill_flow_min=lock.get("flow_in_min"), drill_hold_s=lock.get("hold_s", 0.0), clock=clock)
 
     # ---------- watchdog ----------
     def heartbeat(self) -> None:
@@ -123,6 +133,7 @@ class SafetySupervisor:
         self.safe_state = False
         self.safe_reason = ""
         self._last_t = None  # rate limiting restarts from safe values
+        self._drill_released = False            # the drilling interlock is checked again
 
     # ---------- measurement limits ----------
     @property
@@ -136,6 +147,10 @@ class SafetySupervisor:
         A "trip" limit latches the safe state; a "warn" limit logs one WARN event
         per excursion.
         """
+        flow = measured.get("flow_in")
+        if self.drill_flow_min is not None:
+            ok = flow is not None and flow >= self.drill_flow_min
+            self._flow_ok_for = self._flow_ok_for + dt if ok else 0.0
         rpm = self._last.get("rpm_sp")
         violated = []
         for name, lim in self.measurement_limits.items():
@@ -184,9 +199,29 @@ class SafetySupervisor:
                 step = lim.max_rate * dt
                 v = min(prev + step, max(prev - step, v))   # normal ramp: not logged as an event
             out[name] = v
+        self._drilling_interlock(out)
         self._last.update(out)
         self._last_t = now
         return out
+
+    def _drilling_interlock(self, out: dict[str, float]) -> None:
+        """Hold drilling (enable 0, WOB 0) until circulation is established."""
+        if self.drill_flow_min is None or "drill_enable" not in out:
+            return
+        if not out["drill_enable"]:
+            self._drill_released = False
+            return
+        if not self._drill_released and self._flow_ok_for >= self.drill_hold_s:
+            self._drill_released = True
+            self._interlock_logged = False
+        if not self._drill_released:
+            out["drill_enable"] = 0
+            if "wob_sp" in out:
+                out["wob_sp"] = 0.0
+            if not self._interlock_logged:
+                self._log("INTERLOCK", f"drilling held until flow in >= {self.drill_flow_min:g} L/min "
+                                       f"for {self.drill_hold_s:g} s")
+                self._interlock_logged = True
 
     def _log(self, kind: str, detail: str) -> None:
         self.events.append(Event(self.clock(), kind, detail))

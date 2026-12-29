@@ -65,6 +65,12 @@ measurement_limits:
   # flow would stop the pumps' own recovery. Only while drilling.
   flow_in: {min: 1200, persist_s: 10.0, action: warn, only_when_drilling: true}
 
+# Interlocks applied by the supervisor to the controller's proposal.
+interlocks:
+  # Circulation before weight on bit: drilling is enabled only after flow in has been
+  # above Q_min (1200 L/min, report §6.5-4) for hold_s. Start gate only (D-024).
+  drilling: {flow_in_min: 1200, hold_s: 5.0}
+
 # Safe state. PROVISIONAL until decision D-007 with Team C:
 # drilling off, no weight or rotation, circulation above Q_min (1200 L/min).
 safe_state:
@@ -96,4 +102,4 @@ alarm_manager:
   clear_s: {INFO: 0, WARNING: 5, CRITICAL: 10}
   critical: [TRIP, KICK, LOSS, KICK_RISK, FRACTURE_RISK, LIMIT_TORQUE, LIMIT_SPP, LINK_LOST, STICK_SLIP]
   warning: [SSI_WARNING, LIMIT_FLOW_IN, LINK_SLOW]
-  info: [RESET, CLAMPED, REJECTED, LINK_RESTORED]
+  info: [RESET, CLAMPED, REJECTED, LINK_RESTORED, INTERLOCK, ON_BOTTOM]

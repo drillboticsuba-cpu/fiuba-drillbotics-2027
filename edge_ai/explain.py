@@ -91,6 +91,12 @@ RULES: dict[str, Rule] = {
                           "minimum.",
                           ["pump set-point too low", "pump ramp after a restart"],
                           ["raise flow above Q_min or stop drilling"]),
+    "INTERLOCK": Rule(["flow_in_Lmin", "flow_sp_Lmin"],
+                      "Drilling was held by the circulation interlock: flow in was {flow_in_Lmin_at} L/min, "
+                      "below the hole-cleaning minimum, while the pumps ramped to {flow_sp_Lmin_at} L/min.",
+                      ["pumps still ramping after start-up or a reset"],
+                      ["none: drilling starts automatically once flow in stays above Q_min"],
+                      lookahead_s=30.0),
     "LINK_LOST": Rule(["link_age_s", "rtt_ms"],
                       "The OPC UA server stopped answering; the silence reached {link_age_s_max} s "
                       "(largest round trip around it: {rtt_ms_max} ms).",

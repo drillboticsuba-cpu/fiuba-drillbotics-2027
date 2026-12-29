@@ -64,3 +64,7 @@ def test_example_controller_targets_are_within_limits(cfg):
     assert c.wob_target_kN <= cfg["limits"]["wob_sp"]["max"]
     assert c.rpm_max <= cfg["limits"]["rpm_sp"]["max"]
     assert c.flow_Lmin <= cfg["limits"]["flow_sp"]["max"]
+
+
+def test_drilling_interlock_is_q_min(cfg, well):
+    assert cfg["interlocks"]["drilling"]["flow_in_min"] == pytest.approx(well.min_flow_rate_l_min(), abs=5)
