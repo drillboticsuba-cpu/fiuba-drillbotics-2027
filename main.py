@@ -116,6 +116,24 @@ def _r(x: float | None, nd: int = 1) -> float | None:
     return None if x is None else round(x, nd)
 
 
+def csv_row(m: dict, sent: dict, it: Interpretation, sup: SafetySupervisor, events: list[str],
+            alarms: AlarmManager, **extra) -> dict:
+    """One CSV row (columns in logging_csv/writer.py). Shared with the OpenLab sandbox."""
+    return {
+        "bit_depth_m": m.get("bit_depth"), "hole_depth_m": m.get("hole_depth"),
+        "wob_kN": m.get("wob"), "rpm": m.get("rpm"),
+        "torque_kNm": m.get("torque"), "spp_MPa": m.get("spp"),
+        "flow_in_Lmin": m.get("flow_in"), "flow_out_Lmin": m.get("flow_out"),
+        "rop_mh": m.get("rop"), "hookload_kN": m.get("hookload"),
+        "bit_rpm": m.get("bit_rpm"), "ecd_kgm3": m.get("ecd"),
+        "wob_sp_kN": sent.get("wob_sp"), "rpm_sp": sent.get("rpm_sp"),
+        "flow_sp_Lmin": sent.get("flow_sp"), **it.derived,
+        "state": "SAFE" if sup.safe_state else "AUTO", "event": "|".join(dict.fromkeys(events)),
+        "alarm_level": alarms.highest, "alarms": "|".join(sorted(alarms.active)),
+        **extra,
+    }
+
+
 async def run(cfg: dict, seconds: float, csv_path: str | None = None) -> SafetySupervisor:
     period = float(cfg.get("loop_period_s", 1.0))
     link = cfg.get("link", {})
@@ -210,19 +228,9 @@ async def run(cfg: dict, seconds: float, csv_path: str | None = None) -> SafetyS
                     stamp = utc_now_iso()
                     for change, name, level in alarms.update(events, period, stamp):
                         print(f"{stamp} alarm {change} {name} ({level})")
-                    log.write({
-                        "bit_depth_m": m.get("bit_depth"), "hole_depth_m": m.get("hole_depth"),
-                        "torque_kNm": m.get("torque"), "spp_MPa": m.get("spp"),
-                        "flow_in_Lmin": m.get("flow_in"), "flow_out_Lmin": m.get("flow_out"),
-                        "rop_mh": m.get("rop"), "hookload_kN": m.get("hookload"),
-                        "bit_rpm": m.get("bit_rpm"), "ecd_kgm3": m.get("ecd"),
-                        "wob_sp_kN": sent.get("wob_sp"), "rpm_sp": sent.get("rpm_sp"),
-                        "flow_sp_Lmin": sent.get("flow_sp"), **it.derived,
-                        "state": "SAFE" if sup.safe_state else "AUTO", "event": "|".join(dict.fromkeys(events)),
-                        "alarm_level": alarms.highest, "alarms": "|".join(sorted(alarms.active)),
-                        "rtt_ms": _r(rtt, 2), "link_age_s": _r(plant.link_age_s, 2),
-                        "read_ms": _r(plant.last_read_ms, 2) if m else None,
-                    }, time_utc=stamp)
+                    log.write(csv_row(m, sent, it, sup, events, alarms,
+                                      rtt_ms=_r(rtt, 2), link_age_s=_r(plant.link_age_s, 2),
+                                      read_ms=_r(plant.last_read_ms, 2) if m else None), time_utc=stamp)
                     # Fixed schedule (no drift), so the CSV keeps >= 1 Hz. After a stall longer
                     # than a period, resynchronize instead of firing the missed cycles in a burst.
                     next_t += period

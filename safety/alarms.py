@@ -55,9 +55,14 @@ class FlowBalanceMonitor:
 
 @dataclass
 class TorqueOscillationMonitor:
-    """Detect torque oscillations consistent with stick-slip."""
+    """Detect torque oscillations consistent with stick-slip.
+
+    The peak-to-peak amplitude is measured AFTER removing the straight-line
+    trend of the window: a steady torque rise (the controller ramping WOB) is
+    not an oscillation. With a flat trend it is plain peak-to-peak.
+    """
     window_s: int = 5
-    threshold_knm: float = 1.5        # peak-to-peak amplitude within the window
+    threshold_knm: float = 1.5        # peak-to-peak amplitude within the window, detrended
     _w: deque = field(default=None, init=False)
 
     def __post_init__(self):
@@ -67,7 +72,12 @@ class TorqueOscillationMonitor:
         self._w.append(torque_knm)
         if len(self._w) < self._w.maxlen:
             return False
-        return (max(self._w) - min(self._w)) > self.threshold_knm
+        n = len(self._w)
+        x_mean, y_mean = (n - 1) / 2, sum(self._w) / n
+        sxx = sum((i - x_mean) ** 2 for i in range(n))
+        slope = sum((i - x_mean) * (y - y_mean) for i, y in enumerate(self._w)) / sxx
+        residual = [y - (y_mean + slope * (i - x_mean)) for i, y in enumerate(self._w)]
+        return (max(residual) - min(residual)) > self.threshold_knm
 
 
 @dataclass

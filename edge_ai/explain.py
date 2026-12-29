@@ -70,7 +70,7 @@ RULES: dict[str, Rule] = {
                           ["reduce flow / back-pressure", "check hole cleaning"]),
     "STICK_SLIP": Rule(["ssi", "bit_rpm", "rpm_sp", "wob_sp_kN", "torque_kNm"],
                        "SSI reached {ssi_max} while bit RPM swung between {bit_rpm_min} and {bit_rpm_max} "
-                       "rev/min at a surface set-point of {rpm_sp_at} rev/min and WOB {wob_sp_kN_at} kN.",
+                       "rev/min at a surface set-point of {rpm_sp_before} rev/min and WOB {wob_sp_kN_before} kN.",
                        ["torsional stick-slip: high WOB with low RPM", "formation change (check layer / CCS)"],
                        ["the controller lowers WOB / raises RPM", "keep MSE close to CCS"]),
     "SSI_WARNING": Rule(["ssi", "bit_rpm", "rpm_sp", "wob_sp_kN"],
@@ -78,12 +78,12 @@ RULES: dict[str, Rule] = {
                         "{bit_rpm_max} rev/min.",
                         ["onset of torsional vibration"], ["watch the trend; reduce WOB if it keeps rising"]),
     "LIMIT_TORQUE": Rule(["torque_kNm", "rpm_sp", "wob_sp_kN"],
-                         "Surface torque reached {torque_kNm_max} kN·m at {rpm_sp_at} rev/min, above the "
+                         "Surface torque reached {torque_kNm_max} kN·m at {rpm_sp_before} rev/min, above the "
                          "top-drive soft cap for that speed.",
                          ["bit balling or a harder layer", "WOB too high for the formation"],
                          ["the supervisor tripped to the safe state", "restart with lower WOB"]),
     "LIMIT_SPP": Rule(["spp_MPa", "flow_in_Lmin"],
-                      "Standpipe pressure reached {spp_MPa_max} MPa at {flow_in_Lmin_at} L/min.",
+                      "Standpipe pressure reached {spp_MPa_max} MPa at {flow_in_Lmin_before} L/min.",
                       ["flow too high", "plugged nozzle or packed-off annulus"],
                       ["the supervisor tripped to the safe state", "check nozzles / reduce flow"]),
     "LIMIT_FLOW_IN": Rule(["flow_in_Lmin", "flow_sp_Lmin", "rop_mh"],
@@ -186,6 +186,11 @@ def explain_event(rows: list[dict], index: int, name: str, cfg: dict | None = No
             evidence.append({"column": col, "time_utc": row["time_utc"], "value": at, "role": "at_event"})
         elif row.get(col):
             evidence.append({"column": col, "time_utc": row["time_utc"], "value": row[col], "role": "at_event"})
+        prev = rows[index - 1] if index > 0 else None
+        before = _num(prev.get(col)) if prev else None
+        ns[f"{col}_before"] = _r(before)               # set-points at the trip row are already the safe ones
+        if before is not None:
+            evidence.append({"column": col, "time_utc": prev["time_utc"], "value": before, "role": "before_event"})
         for stat in ("min", "max", "mean"):
             ns[f"{col}_{stat}"] = _r(st[stat])
             statistics.append({"column": col, "stat": stat, "window": list(win), "value": _r(st[stat], 6),

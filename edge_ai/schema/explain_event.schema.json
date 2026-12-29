@@ -45,7 +45,7 @@
           "column": {"type": "string"},
           "time_utc": {"$ref": "#/$defs/time_utc"},
           "value": {"type": ["number", "string"]},
-          "role": {"enum": ["at_event", "window_max", "window_min", "first_bad"]}
+          "role": {"enum": ["at_event", "before_event", "window_max", "window_min", "first_bad"]}
         }
       }
     },

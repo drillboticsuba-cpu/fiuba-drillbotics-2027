@@ -82,12 +82,13 @@ class SafetySupervisor:
 
     # ---------- construction from config ----------
     @classmethod
-    def from_config(cls, cfg: dict) -> "SafetySupervisor":
+    def from_config(cls, cfg: dict, clock=time.monotonic) -> "SafetySupervisor":
+        """`clock`: seconds for rate limits and watchdog (a simulator passes its simulated time)."""
         lim = {k: Limit(**v) for k, v in cfg["limits"].items()}
         meas = {k: MeasurementLimit(**v) for k, v in cfg.get("measurement_limits", {}).items()}
         return cls(limits=lim, safe_setpoints=dict(cfg["safe_state"]),
                    watchdog_timeout_s=cfg.get("watchdog_s", 5.0), measurement_limits=meas,
-                   link_timeout_s=cfg.get("link", {}).get("timeout_s"))
+                   link_timeout_s=cfg.get("link", {}).get("timeout_s"), clock=clock)
 
     # ---------- watchdog ----------
     def heartbeat(self) -> None:

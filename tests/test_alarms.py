@@ -44,6 +44,13 @@ def test_torque_oscillation():
     assert any(m.update(v) for v in [10.5, 6.2, 10.6, 6.3, 10.4])
 
 
+def test_torque_ramp_is_not_stick_slip():
+    """The controller raising WOB makes torque climb steadily: no oscillation."""
+    m = TorqueOscillationMonitor(window_s=5, threshold_knm=1.5)
+    assert not any(m.update(10.0 + 0.9 * k) for k in range(20))          # +0.9 kN·m per second
+    assert any(m.update(28.0 + 0.9 * k + (2.0 if k % 2 else -2.0)) for k in range(10))   # ramp + oscillation
+
+
 # ---------- Stick-Slip Index ----------
 import pytest  # noqa: E402
 
