@@ -23,7 +23,7 @@ safety/        safety supervisor, alarm detectors and 3-level alarm manager (D +
 logging_csv/   CSV run log, UTC time                                     (Team D)
 reporting/     End-of-Well report from the run CSV                       (Team D)
 edge_ai/       Explain-This-Event: read-only, grounded to the run CSV     (Team D)
-control/       control logic; includes a simple example                  (Team C)
+control/       control logic: operating modes (modes.py) and a simple example   (Team C)
 hmi/           operator interface                                        (Team E)
 sandbox/       tests with the direct OpenLab API (NOT the real system)
 tests/         practice OPC UA server and automated tests

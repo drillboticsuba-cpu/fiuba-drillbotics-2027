@@ -39,8 +39,8 @@ simulator without going through `SafetySupervisor.authorize()`.
 4. Write safe values (drilling off).
 5. Release the safe state (in competition: operator confirmation).
 6. Loop at `loop_period_s`: probe the link → read → interpret (alarms, layer, CCS,
-   MSE, SSI over every subscription sample) → check measurement limits → propose →
-   authorize → write → alarm levels → log.
+   MSE, SSI over every subscription sample) → check measurement limits → operating
+   mode → propose → authorize → write → alarm levels → log.
 7. On end, Ctrl+C or error: write the safe state again (if the server is reachable).
 
 ### When the OPC UA link fails (D-018)
@@ -52,6 +52,38 @@ row every cycle (`LINK_LOST`, CRITICAL) while it reconnects in the background:
 rediscover, resubscribe, write the safe state again (`LINK_RESTORED`). The safe state
 **stays latched**: only the operator releases it. CI tests this with real processes
 (the link-loss drill kills and restarts the practice server mid-run).
+
+### Operating modes (D-026)
+
+`control/modes.py` is the state machine of report §7.2 (Figure 7.2). It decides what
+the rig is doing and shapes the proposal; the supervisor still authorizes every
+set-point and its latched safe state overrides any mode.
+
+```
+          operator reset                   on bottom + interlock released + rotating
+  SAFE ─────────────────► OFF_BOTTOM ─────────────────────────────────► ROTARY_DRILLING
+   ▲   (system starts      (approach:   ◄──── every 10 m MD (survey),      │  ▲  AKO only:
+   │    here)               RPM first,         stand done (connection),    ▼  │  error > enter / < exit
+   │                        then WOB)          persistent stick-slip    SLIDING_DRILLING
+   │ any trip, from          │   ▲
+   │ any mode                ▼   │ settle time / station valid
+   │                  SURVEYING / CONNECTION   (chosen by the reason the bit came off bottom)
+```
+
+| Mode | WOB | RPM | Flow | Leaves when |
+|---|---|---|---|---|
+| SAFE | 0 | 0 | 1500 L/min | Operator reset |
+| OFF_BOTTOM (approach) | 5 kN after RPM ≥ 48 | 60 rev/min | 1800 L/min | On bottom, interlock released, rotating |
+| OFF_BOTTOM (unloading) | 0 | 0 | 1800 L/min | Unloaded → survey / connection / approach |
+| ROTARY_DRILLING | Controller | Controller | Controller | Survey due, stand done, stick-slip > 30 s, AKO error > enter |
+| SLIDING_DRILLING (AKO) | Controller | 0 | Controller | Error < exit, or 9 m slid |
+| SURVEYING | 0 | 0 | 1500 L/min | Settle 10 s (and station valid) |
+| CONNECTION | 0 | 0 | 0 (configurable) | Duration elapsed; off unless `stand_length_m` is set |
+
+The active mode is logged every cycle in the CSV column `mode`. Parameters:
+`modes` in `config/config.yaml` (provisional, Teams A and C). The steering error that
+drives sliding comes from Team A's steering layer; until it exists, the machine stays
+in rotary.
 
 ### Alarms (D-019)
 
