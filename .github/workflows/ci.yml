@@ -5,7 +5,8 @@
 #   backend-tests  full pytest suite (unit + OPC UA integration) on several
 #                  Python and asyncua versions
 #   backend-e2e    runs the README flow as real processes: the practice
-#                  OPC UA server + `python main.py`, then checks the CSV
+#                  OPC UA server + `python main.py`, checks the CSV and
+#                  generates the report figures from it
 #
 # To add a frontend later, copy the commented `frontend` job at the bottom.
 
@@ -126,8 +127,15 @@ jobs:
               sys.exit("timestamps must be UTC ISO-8601 ending in Z")
           if not any(float(r["wob_sp_kN"] or 0) > 0 for r in rows):
               sys.exit("the loop never sent a WOB set-point")
+          if any(r["state"] == "SAFE" for r in rows):
+              sys.exit("unexpected safe-state trip at the nominal operating point")
+          if not all(r["layer"] == "1" and r["ccs_MPa"] for r in rows):
+              sys.exit("well model not applied (layer / CCS missing)")
           print("e2e OK")
           EOF
+
+      - name: Generate report figures
+        run: python docs/figures/make_figures.py --csv runs/drilling_timeseries.csv --out runs/figures
 
       - name: Stop practice server
         if: always()
