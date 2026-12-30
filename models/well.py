@@ -185,6 +185,23 @@ class WellModel:
             return kop + radius * math.sin((md - kop) / radius)
         return kop + radius * math.sin(hold) + (md - kop - build_md) * math.cos(hold)
 
+    def vertical_section_at_md(self, md: float) -> float:
+        """Horizontal displacement (vertical section) of the reference trajectory at a measured depth."""
+        t = self.p["trajectory"]
+        kop = t["kop_tvd_m"]
+        if md <= kop:
+            return 0.0
+        radius = 1.0 / (math.radians(t["build_rate_deg_per_30m"]) / 30.0)
+        hold = math.radians(t["hold_inclination_deg"])
+        build_md = hold * radius
+        if md <= kop + build_md:
+            return radius * (1.0 - math.cos((md - kop) / radius))
+        return radius * (1.0 - math.cos(hold)) + (md - kop - build_md) * math.sin(hold)
+
+    def total_depth_md(self) -> float:
+        """MD at the target TVD."""
+        return self.md_at_tvd(self.p["well"]["target_depth_tvd_m"])
+
     # ---------- circulating system pressure (standpipe) ----------
     def drillpipe_loss_mpa(self, flow_l_min: float, md_m: float) -> float:
         """Friction loss inside the drill pipe. Bingham laminar below Re 2100, else Fanning with Blasius."""

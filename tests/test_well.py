@@ -84,3 +84,15 @@ def test_standpipe_pressure_components(well):
     assert well.standpipe_pressure_mpa(1800, 1250) == pytest.approx(6.75, abs=0.03)
     assert well.standpipe_pressure_mpa(2400, well.md_at_tvd(2600)) < 28.0      # under the SPP trip at max flow, TD
     assert well.standpipe_pressure_mpa(0, 1250) == 0.0
+
+
+@pytest.mark.parametrize("md", [1000.0, 1250.0, 1500.0, 2785.8])
+def test_vertical_section_integrates_inclination(well, md):
+    import math
+    step, vs, tvd, s = 0.05, 0.0, 0.0, 0.0
+    while s < md - 1e-9:                       # midpoint rule over the reference inclination
+        inc = math.radians(well.inclination_deg_at_md(s + step / 2))
+        vs, tvd, s = vs + step * math.sin(inc), tvd + step * math.cos(inc), s + step
+    assert well.vertical_section_at_md(md) == pytest.approx(vs, abs=0.05)
+    assert well.tvd_at_md(md) == pytest.approx(tvd, abs=0.05)
+    assert well.total_depth_md() == pytest.approx(2785.8, abs=0.1)
