@@ -2,8 +2,16 @@
 
 How to check that the system works, step by step. Everything runs on your own
 laptop against the **practice server** (`tests/practice_server.py`): a local OPC UA
-server that simulates the rig with the report's models for the synthetic GSJ well.
-Nothing here touches the official Drillbotics server.
+server that simulates the rig with the report's models.
+
+The well is Team A's **"Test Parameters — Synthetic Well GSJ" v1.0**, loaded in
+`config/well_gsj.yaml`: casing shoe at 1200 m TVD, target at 2600 m TVD and four layers
+(Upper Bajo Barreal, Lower Bajo Barreal, Castillo / Mina El Carmen, D-129), each with
+its rock strength, pore pressure and fracture gradient.
+
+**No credentials are needed.** The practice server runs on your laptop
+(`opc.tcp://127.0.0.1:4840`) with no user or password, and nothing here connects to
+OpenLab or to the official Drillbotics server.
 
 Commands are for Ubuntu / Linux. On Windows use `python` instead of `python3` and
 `.venv\Scripts\activate` instead of `source .venv/bin/activate`.
