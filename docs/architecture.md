@@ -37,7 +37,8 @@ simulator without going through `SafetySupervisor.authorize()`.
    If a required one is missing, the system **does not start** and reports which one.
 3. Subscribe to the measurements at `subscription_hz` (D-006; 0 = read them directly).
 4. Write safe values (drilling off).
-5. Release the safe state (in competition: operator confirmation).
+5. Release the safe state: with the HMI (`--hmi`) only the operator's RESET does it;
+   without it (tests, CI) it is released automatically.
 6. Loop at `loop_period_s`: probe the link → read → interpret (alarms, layer, CCS,
    MSE, SSI over every subscription sample) → check measurement limits → operating
    mode → propose → authorize → write → alarm levels → log.
@@ -84,6 +85,19 @@ The active mode is logged every cycle in the CSV column `mode`. Parameters:
 `modes` in `config/config.yaml` (provisional, Teams A and C). The steering error that
 drives sliding comes from Team A's steering layer; until it exists, the machine stays
 in rotary.
+
+### Operator interface (D-009, D-027)
+
+`python main.py --hmi` serves a local web page from the control loop's own process
+(`hmi/`, standard library only, 127.0.0.1). Each cycle the loop publishes its CSV row to
+`hmi/hub.py`, which adds what the screens need (TVD, vertical section, mud window at
+the bit, torque cap, gain totalizer) and pushes it to the browsers (server-sent events).
+Operator commands (RESET, SAFE-STOP, targets, alarm acknowledge) are validated by the
+hub and **queued**; the loop applies them at the start of the next cycle **through the
+supervisor**. The HMI never writes to OPC UA. Screens: persistent safe-stop bar,
+Driller, Trajectory & surveys, Alarms & events (with Edge-AI explanations), Well control
+& diagnostics, Connection health, End of Well. `docker compose up` runs the practice
+plant, the loop and the HMI; `python -m hmi --replay <csv>` reviews a run read-only.
 
 ### Alarms (D-019)
 

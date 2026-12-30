@@ -24,12 +24,13 @@ logging_csv/   CSV run log, UTC time                                     (Team D
 reporting/     End-of-Well report from the run CSV                       (Team D)
 edge_ai/       Explain-This-Event: read-only, grounded to the run CSV     (Team D)
 control/       control logic: operating modes (modes.py) and a simple example   (Team C)
-hmi/           operator interface                                        (Team E)
+hmi/           operator interface: local web HMI served by `main.py --hmi`   (E + D)
 sandbox/       tests with the direct OpenLab API (NOT the real system)
 tests/         practice OPC UA server and automated tests
 docs/          architecture, decisions, safety limits and how to contribute
 docs/figures/  report figures generated from config/ and a run CSV
 main.py        main loop
+Dockerfile, docker-compose.yml   local stack: practice plant + control loop + HMI
 ```
 
 ## Installation
@@ -100,7 +101,36 @@ python -m interface.latency                  # -> runs/latency.json
 It moves set-points (through the supervisor, drilling disabled): with the official
 server, only with the operator's go-ahead.
 
-**3. Try OpenLab (sandbox)**: see [`sandbox/openlab/README.md`](sandbox/openlab/README.md).
+**3. Operator interface (HMI)** — a local web page served by the control loop itself
+(no Internet, nothing to install in the browser):
+
+```bash
+python -m tests.practice_server            # terminal 1
+python main.py --hmi                       # terminal 2, then open http://127.0.0.1:8080
+```
+
+The system starts in the **safe state**: press **RESET** to release it (only the
+operator does it), **SAFE-STOP** to stop at any moment. Six screens plus the
+persistent safe-stop bar: Driller (bit position, trends, bit load, operator targets),
+Trajectory & surveys, Alarms & events (acknowledge, Edge-AI explanations), Well control
+& diagnostics (flow balance, gain, ECD window, shut-in checklist, stick-slip), Connection
+health (OPC UA link, signals discovered) and End of Well. Keys 1–6 switch screens.
+Every command goes through the safety supervisor; details in [`hmi/README.md`](hmi/README.md).
+
+Or everything with Docker (practice plant + control loop + HMI):
+
+```bash
+mkdir -p runs
+docker compose up --build                  # then open http://127.0.0.1:8080
+```
+
+Review a recorded run without the plant (read-only):
+
+```bash
+python -m hmi --replay runs/drilling_timeseries.csv --speed 10
+```
+
+**4. Try OpenLab (sandbox)**: see [`sandbox/openlab/README.md`](sandbox/openlab/README.md).
 
 ## Continuous integration
 
@@ -110,11 +140,12 @@ Every push to `main` and every pull request runs [GitHub Actions](.github/workfl
 |---|---|
 | Backend · lint | `ruff check .` (rules in `ruff.toml`) |
 | Backend · tests | `pytest` on Python 3.11, 3.12 and 3.13, with asyncua 3.x and 1.x |
-| Backend · end-to-end | Starts the practice server, runs `python main.py --seconds 15`, checks the CSV, builds the figures, the EOW report and the event explanations, measures latencies, and runs a link-loss drill (kills and restarts the server mid-run) |
+| Backend · end-to-end | Starts the practice server, runs `python main.py --seconds 15`, checks the CSV, builds the figures, the EOW report and the event explanations, measures latencies, drives the operator HMI over HTTP (RESET, SAFE-STOP, EOW) and runs a link-loss drill (kills and restarts the server mid-run) |
+| Docker · compose stack | Builds the image and runs `docker compose up` (practice plant + control loop + HMI), releases the safe state through the HMI and checks it reaches rotary drilling |
 | Security · secret scan | [gitleaks](https://github.com/gitleaks/gitleaks) over the full git history, with the rules in `.gitleaks.toml` (includes OpenLab credentials) |
 
 Test reports and the e2e run's CSV, reports and logs are attached to each run as artifacts.
-The workflow has a commented `frontend` job ready for when `hmi/` gets a web app.
+The HMI is plain HTML/JS with no build step: its tests are in `tests/test_hmi.py`.
 
 Run the same checks locally before pushing:
 
@@ -155,7 +186,10 @@ docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --co
 - [ ] Latencies measured on the official server
 - [ ] Official CSV column template
 - [x] CI with GitHub Actions: lint, tests, end-to-end run, link-loss drill and secret scan
-- [ ] Dashboard (Team E)
+- [x] Operating-mode state machine (approach, rotary, sliding, survey, connection; report §7.2)
+- [x] Operator HMI: local web page, 6 screens + persistent safe-stop bar, commands through the supervisor
+- [x] Docker compose stack (practice plant + control loop + HMI), local only
+- [ ] HMI design review with Team E (Figma wireframes) and operator usability test
 
 ## References
 
