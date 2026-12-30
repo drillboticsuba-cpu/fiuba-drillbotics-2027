@@ -215,7 +215,7 @@ def explain_event(rows: list[dict], index: int, name: str, cfg: dict | None = No
     except KeyError:                                   # a channel of the rule is not in this CSV
         summary = f"{name} logged; not all the channels needed to explain it are in this CSV."
 
-    state_before = rig_state(rows[index - 1]) if index > 0 else "UNKNOWN"
+    state_before = rig_state(rows[index - 1]) if index > 0 else rig_state(row)   # first row: no earlier state
     state_after = rig_state(rows[index + 1]) if index + 1 < len(rows) else rig_state(row)
     co_events = [e for e in (row.get("event") or "").split("|") if e and e != name]
     explanation = f"{name} at {row['time_utc']} while {state_before}. {summary}"
