@@ -1,0 +1,46 @@
+# Local stack: practice OPC UA plant + control loop with the operator HMI.
+#
+#   mkdir -p runs && docker compose up --build
+#   open http://127.0.0.1:8080 and press RESET to start
+#
+# The HMI port is published on the host's 127.0.0.1 only (no external network, report §4.4).
+#
+# Against the official Drillbotics server (its own container on this computer), run only
+# the control service and point it at that endpoint:
+#   DRILLBOTICS_ENDPOINT=opc.tcp://host.docker.internal:<port>/<path> docker compose up --build control --no-deps
+services:
+  plant:
+    build: .
+    image: fiuba-drillbotics:local
+    command: ["python", "-m", "tests.practice_server", "--url", "opc.tcp://0.0.0.0:4840/drillbotics/"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 4840), 2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  control:
+    build: .
+    image: fiuba-drillbotics:local
+    depends_on:
+      plant:
+        condition: service_healthy
+    command:
+      - python
+      - main.py
+      - --hmi
+      - --hmi-host
+      - 0.0.0.0
+      - --seconds
+      - "0"
+      - --endpoint
+      - ${DRILLBOTICS_ENDPOINT:-opc.tcp://plant:4840/drillbotics/}
+    ports:
+      - "127.0.0.1:${HMI_PORT:-8080}:8080"
+    volumes:
+      - ./runs:/app/runs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: 15s       # SIGTERM: the loop finishes its cycle and writes the safe state
+    restart: "no"

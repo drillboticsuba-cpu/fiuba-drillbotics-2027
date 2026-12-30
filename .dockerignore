@@ -1,0 +1,21 @@
+# Keep the image small and free of secrets and personal documents.
+.git
+.github
+.venv
+venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+runs
+corridas
+reports
+*.csv
+*.las
+*.pdf
+graficos.py
+.env
+config/config.local.yaml
+*.key
+.vscode
+.idea

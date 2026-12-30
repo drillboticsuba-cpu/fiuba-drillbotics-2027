@@ -134,9 +134,12 @@ if __name__ == "__main__":
     ap.add_argument("--start-depth", type=float, default=1250.0, help="initial bit depth, m MD RKB")
     ap.add_argument("--influx-at", type=float, help="seconds after start when an influx (kick) begins")
     ap.add_argument("--influx-lpm", type=float, default=400.0, help="influx rate added to the return flow, L/min")
+    ap.add_argument("--url", default="opc.tcp://127.0.0.1:4840/drillbotics/",
+                    help="endpoint to listen on (Docker: opc.tcp://0.0.0.0:4840/drillbotics/)")
     args = ap.parse_args()
-    print("Practice server at opc.tcp://127.0.0.1:4840/drillbotics/  (Ctrl+C to exit)")
+    print(f"Practice server at {args.url}  (Ctrl+C to exit)", flush=True)
     try:
-        asyncio.run(serve(start_depth_m=args.start_depth, influx_at_s=args.influx_at, influx_l_min=args.influx_lpm))
+        asyncio.run(serve(args.url, start_depth_m=args.start_depth, influx_at_s=args.influx_at,
+                          influx_l_min=args.influx_lpm))
     except KeyboardInterrupt:
         pass
