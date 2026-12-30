@@ -48,6 +48,9 @@ pip install -r requirements.txt
 
 ## Getting started
 
+Step-by-step checks for the team (automated tests and hands-on scenarios with the
+HMI: drilling, safe-stop, kick, link loss): [`docs/testing-guide.md`](docs/testing-guide.md).
+
 **1. Run the tests** (nothing else needed):
 
 ```bash
