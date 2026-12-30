@@ -7,12 +7,16 @@
 #   backend-e2e    runs the README flow as real processes: the practice
 #                  OPC UA server + `python main.py`, checks the CSV, generates
 #                  the report figures, the End-of-Well report and the event
-#                  explanations, measures latencies and runs a link-loss drill
+#                  explanations, measures latencies, drives the operator HMI
+#                  over HTTP and runs a link-loss drill
+#   docker         builds the image and runs the compose stack (practice plant +
+#                  control loop + HMI) as the team will run it on test day
 #
 # Security job:
 #   secret-scan    gitleaks over the full git history (.gitleaks.toml)
 #
-# To add a frontend later, copy the commented `frontend` job at the bottom.
+# The operator HMI is plain HTML/JS served by the control loop (hmi/): it has no
+# build step, so its checks live in backend-tests (tests/test_hmi.py) and here.
 
 name: CI
 
@@ -164,6 +168,36 @@ jobs:
       - name: Measure latencies (probe round trip + step response)
         run: timeout 60 python -m interface.latency --out runs/latency.json
 
+      # Operator HMI as a real process: it must start in the safe state, accept the
+      # operator's RESET and SAFE-STOP over HTTP and serve the reports.
+      - name: Operator HMI (HTTP)
+        run: |
+          timeout 60 python main.py --hmi --hmi-port 8080 --seconds 25 --csv runs/hmi_run.csv > hmi.log 2>&1 &
+          MAIN=$!
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/api/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:8080/ | grep -q DRILLBOTICS
+          curl -sf http://127.0.0.1:8080/api/state > runs/hmi_state.json
+          curl -sf -X POST -H 'Content-Type: application/json' -d '{"cmd":"reset"}' http://127.0.0.1:8080/api/command
+          sleep 10
+          curl -sf -X POST -H 'Content-Type: application/json' -d '{"cmd":"safe_stop"}' http://127.0.0.1:8080/api/command
+          sleep 3
+          curl -sf http://127.0.0.1:8080/api/eow > runs/hmi_eow.json
+          wait $MAIN
+          python - <<'EOF'
+          import csv, json, sys
+          rows = list(csv.DictReader(open("runs/hmi_run.csv", encoding="utf-8")))
+          events = [e for r in rows for e in r["event"].split("|") if e]
+          if rows[0]["state"] != "SAFE":
+              sys.exit("with the HMI the loop must start in the safe state")
+          if not ("RESET" in events and "SAFE_STOP" in events and events.index("RESET") < events.index("SAFE_STOP")):
+              sys.exit(f"expected RESET then SAFE_STOP from the HMI, got {events}")
+          if not any(r["mode"] == "ROTARY_DRILLING" for r in rows):
+              sys.exit("the loop never reached rotary drilling after the operator's RESET")
+          if not json.load(open("runs/hmi_eow.json"))["integrity"]["ok"]:
+              sys.exit("EOW integrity check failed")
+          print(f"HMI OK: {len(rows)} rows, events {events}")
+          EOF
+
       # Real processes: kill the server mid-run and start it again. The loop must
       # trip, keep logging at 1 Hz, reconnect and stay latched in the safe state.
       - name: Link-loss drill
@@ -208,29 +242,36 @@ jobs:
             server.log
             server2.log
             link_drill.log
+            hmi.log
           if-no-files-found: ignore
 
-  # ---------------------------------------------------------------------------
-  # Frontend (Team E) — template, uncomment once hmi/ has a package.json.
-  # The backend-e2e job above produces runs/drilling_timeseries.csv; a frontend
-  # e2e job can reuse the same "start practice server + main.py" steps to test
-  # the live connection (decision D-009).
-  # ---------------------------------------------------------------------------
-  # frontend:
-  #   name: Frontend · build and tests
-  #   runs-on: ubuntu-latest
-  #   timeout-minutes: 10
-  #   defaults:
-  #     run:
-  #       working-directory: hmi
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - uses: actions/setup-node@v4
-  #       with:
-  #         node-version: "22"
-  #         cache: npm
-  #         cache-dependency-path: hmi/package-lock.json
-  #     - run: npm ci
-  #     - run: npm run lint
-  #     - run: npm test
-  #     - run: npm run build
+  docker:
+    name: Docker · compose stack (practice plant + control + HMI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose file
+        run: docker compose config --quiet
+      - name: Build image
+        run: docker compose build
+      - name: Run the stack and drive it through the HMI
+        run: |
+          mkdir -p runs && chmod 777 runs      # the container runs as uid 1000, the runner is another uid
+          docker compose up -d
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8080/api/health && break; sleep 1; done
+          curl -sf -X POST -H 'Content-Type: application/json' -d '{"cmd":"reset"}' http://127.0.0.1:8080/api/command
+          sleep 15
+          curl -sf http://127.0.0.1:8080/api/state | python3 -c "
+          import json, sys
+          r = json.load(sys.stdin)['history'][-1]
+          print(r['state'], r['mode'], r['bit_depth_m'])
+          sys.exit(0 if r['state'] == 'AUTO' and r['mode'] == 'ROTARY_DRILLING' else 1)"
+          docker compose stop control
+          test -s runs/drilling_timeseries.csv
+      - name: Logs
+        if: always()
+        run: docker compose logs --no-color
+      - name: Tear down
+        if: always()
+        run: docker compose down
