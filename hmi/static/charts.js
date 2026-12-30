@@ -152,7 +152,7 @@ const HMICharts = (() => {
     ctx.beginPath(); ctx.moveTo(x(0) - 3, y(Math.max(0, tvd0))); ctx.lineTo(x(0) - 3, y(well.shoe_tvd)); ctx.stroke();
     ctx.fillStyle = "#9aa3b4"; ctx.beginPath(); ctx.moveTo(x(0) - 3, y(well.shoe_tvd)); ctx.lineTo(x(0) - 10, y(well.shoe_tvd));
     ctx.lineTo(x(0) - 3, y(well.shoe_tvd) - 7); ctx.fill();
-    if (!opts.compact) { ctx.textAlign = "right"; ctx.fillText(`shoe ${well.shoe_tvd} m`, x(0) - 12, y(well.shoe_tvd) + 16); }
+    if (!opts.compact) { ctx.textAlign = "left"; ctx.fillText(`shoe ${well.shoe_tvd} m`, x(0) + 8, y(well.shoe_tvd) - 6); }   // right of the casing: clear of the axis labels
     // plan
     ctx.strokeStyle = css("--series-2"); ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]);
     ctx.beginPath(); well.plan.forEach((p, i) => (i ? ctx.lineTo(x(p.vs), y(p.tvd)) : ctx.moveTo(x(p.vs), y(p.tvd)))); ctx.stroke();
@@ -202,8 +202,10 @@ const HMICharts = (() => {
     for (const r of rows) if (r.ecd_kgm3 && r.tvd_m) ctx.fillRect(x(r.ecd_kgm3) - 1.5, y(r.tvd_m) - 1.5, 3, 3);
     ctx.textAlign = "left";
     const leg = [["pore", css("--info")], ["fracture / shoe limit", css("--crit")], ["static mud", "#9aa3b4"], ["ECD at the bit", "#fff"]];
-    let ly = T + 12;
-    for (const [n, c] of leg) { ctx.fillStyle = c; ctx.fillRect(L + 8, ly - 4, 10, 3); ctx.fillStyle = css("--muted"); ctx.fillText(n, L + 22, ly); ly += 14; }
+    // bottom, between the deepest pore pressure and the fracture / shoe limit: clear of the curves
+    const lx = x(Math.max(...win.map((p) => p.pore))) + 10;
+    let ly = h - B - leg.length * 14;
+    for (const [n, c] of leg) { ctx.fillStyle = c; ctx.fillRect(lx, ly - 4, 10, 3); ctx.fillStyle = css("--muted"); ctx.fillText(n, lx + 14, ly); ly += 14; }
   }
 
   return { line, trajectory, mudWindow };
