@@ -2,11 +2,14 @@
 
 Run against the practice server (in another terminal: python -m tests.practice_server):
     python main.py --seconds 60
+With the operator interface (open http://127.0.0.1:8080, press RESET to start):
+    python main.py --hmi --seconds 0
 
 Startup sequence (see docs/architecture.md):
   1. connect and discover signals via D-WIS (if a required one is missing, it does not start)
   2. write safe values (drilling off)
-  3. release the safe state (in competition: operator confirmation)
+  3. release the safe state: with --hmi only the operator's RESET does it; without
+     the HMI (tests, CI) it is released automatically ("startup verified")
   4. control loop at `loop_period_s`: operating modes (control/modes.py), supervisor,
      alarms and CSV. The controller is asked for set-points only while drilling.
 On exit (end, Ctrl+C or error) the safe state is always written again.
@@ -20,6 +23,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import signal
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,6 +32,8 @@ import yaml
 
 from control.example import SimpleController
 from control.modes import ModeManager
+from hmi.hub import HmiHub
+from hmi.server import HmiServer
 from interface.client import LinkError, PlantInterface
 from logging_csv.writer import RunLogger, utc_now_iso
 from models.mechanics import bit_area_m2, mse_mpa
@@ -139,7 +146,56 @@ def csv_row(m: dict, sent: dict, it: Interpretation, sup: SafetySupervisor, even
     }
 
 
-async def run(cfg: dict, seconds: float, csv_path: str | None = None) -> SafetySupervisor:
+async def signal_table(plant: PlantInterface) -> list[dict]:
+    """What discovery found, for the HMI connection-health screen."""
+    specs = {s.role: s for s in plant.specs}
+    out = []
+    for role, node in sorted(plant.nodes.items()):
+        try:
+            name = (await node.read_browse_name()).Name
+        except Exception:                                      # display only: never block the start
+            name = ""
+        spec = specs.get(role)
+        out.append({"role": role, "browse_name": name, "nodeid": node.nodeid.to_string(),
+                    "unit": spec.unit if spec else "", "write": bool(spec and spec.write),
+                    "required": bool(spec and spec.required)})
+    return out
+
+
+def apply_commands(hub: HmiHub, sup: SafetySupervisor, ctrl: SimpleController, link_up: bool) -> list[str]:
+    """Apply the operator's queued HMI commands. Everything still goes through the supervisor."""
+    events = []
+    for c in hub.take_commands():
+        if c.cmd == "safe_stop":
+            sup.trip("operator safe-stop (HMI)")
+            events.append("SAFE_STOP")
+            hub.record_command(c, "applied")
+        elif c.cmd == "reset":
+            if not sup.safe_state:
+                hub.record_command(c, "rejected", "not in safe state")
+            elif not link_up:
+                hub.record_command(c, "rejected", "OPC UA link down: the safe state stays latched")
+            else:
+                sup.reset("operator (HMI)")
+                hub.record_command(c, "applied")
+        elif c.cmd == "targets":
+            ctrl.wob_target_kN = c.args.get("wob_kN", ctrl.wob_target_kN)
+            ctrl.rpm_nominal = c.args.get("rpm", ctrl.rpm_nominal)
+            ctrl.flow_Lmin = c.args.get("flow_Lmin", ctrl.flow_Lmin)
+            events.append("TARGETS")
+            hub.record_command(c, "applied", "controller targets; the supervisor still clamps and ramps")
+    return events
+
+
+async def run(cfg: dict, seconds: float, csv_path: str | None = None, *, hmi_port: int | None = None,
+              hmi_host: str | None = None, operator_reset: bool | None = None,
+              hmi_ready: Callable[[str], None] | None = None) -> SafetySupervisor:
+    """Control loop. seconds <= 0 runs until Ctrl+C / SIGTERM.
+
+    hmi_port: serve the operator interface on this port (0 = any free port); None = no HMI.
+    operator_reset: wait for the operator's RESET instead of releasing the safe state at start
+    (default: True with the HMI, False without).
+    """
     period = float(cfg.get("loop_period_s", 1.0))
     link = cfg.get("link", {})
     reconnect_s = float(link.get("reconnect_s", 2.0))
@@ -151,6 +207,19 @@ async def run(cfg: dict, seconds: float, csv_path: str | None = None) -> SafetyS
     ctrl = SimpleController()
     modes = ModeManager.from_config(cfg)
     loop = asyncio.get_running_loop()
+    csv_path = csv_path or cfg["csv"]
+    hub = server = None
+    if hmi_port is not None:
+        hub = HmiHub(cfg, well, csv_path=csv_path)
+        server = HmiServer(hub, hmi_host or cfg.get("hmi", {}).get("host", "127.0.0.1"), hmi_port)
+    if operator_reset is None:
+        operator_reset = hub is not None
+    stop = asyncio.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop.set)              # finish the cycle, then end safe
+        except (NotImplementedError, RuntimeError, ValueError):  # Windows / not the main thread
+            pass
 
     plant = PlantInterface(cfg)
     await plant.connect()                       # LinkError / MissingSignals: nothing has started yet
@@ -161,19 +230,28 @@ async def run(cfg: dict, seconds: float, csv_path: str | None = None) -> SafetyS
         print("measurements:", f"subscription at {plant.sample_hz:g} Hz" if plant.sample_hz else "direct read")
         interp.set_sample_rate(plant.sample_hz)
         await plant.write_safe_defaults()
-        sup.reset("startup verified")             # in competition: confirmed by the operator
+        if server is not None:
+            hub.signals, hub.sample_hz = await signal_table(plant), plant.sample_hz
+            await server.start()
+            print(f"HMI at {server.url}" + ("  (press RESET to release the safe state)" if operator_reset else ""))
+            if hmi_ready:
+                hmi_ready(server.url)
+        if not operator_reset:
+            sup.reset("startup verified")         # without the HMI (tests, CI)
         seen = len(sup.events)
         link_up = True
         reconnecting: asyncio.Task | None = None
         next_attempt = 0.0
-        with RunLogger(csv_path or cfg["csv"]) as log:
+        with RunLogger(csv_path) as log:
             try:
                 sent: dict[str, float] = {}
                 next_t = loop.time()
-                for _ in range(int(seconds / period)):
+                cycles = 0
+                while not stop.is_set() and (seconds <= 0 or cycles < int(seconds / period)):
+                    cycles += 1
                     now = loop.time()
                     sup.heartbeat()
-                    events: list[str] = []
+                    events: list[str] = apply_commands(hub, sup, ctrl, link_up) if hub else []
                     m: dict[str, float] = {}
                     rtt = None
 
@@ -236,15 +314,21 @@ async def run(cfg: dict, seconds: float, csv_path: str | None = None) -> SafetyS
                     stamp = utc_now_iso()
                     for change, name, level in alarms.update(events, period, stamp):
                         print(f"{stamp} alarm {change} {name} ({level})")
-                    log.write(csv_row(m, sent, it, sup, events, alarms, mode=modes.mode,
-                                      rtt_ms=_r(rtt, 2), link_age_s=_r(plant.link_age_s, 2),
-                                      read_ms=_r(plant.last_read_ms, 2) if m else None), time_utc=stamp)
+                    row = csv_row(m, sent, it, sup, events, alarms, mode=modes.mode,
+                                  rtt_ms=_r(rtt, 2), link_age_s=_r(plant.link_age_s, 2),
+                                  read_ms=_r(plant.last_read_ms, 2) if m else None)
+                    log.write(row, time_utc=stamp)
+                    if hub is not None:
+                        hub.publish({**row, "time_utc": stamp}, live_extras(sup, ctrl, modes, sent, link_up))
                     # Fixed schedule (no drift), so the CSV keeps >= 1 Hz. After a stall longer
                     # than a period, resynchronize instead of firing the missed cycles in a burst.
                     next_t += period
                     if loop.time() - next_t > period:
                         next_t = loop.time()
-                    await asyncio.sleep(max(0.0, next_t - loop.time()))
+                    try:                                         # sleep, but wake at once on Ctrl+C / SIGTERM
+                        await asyncio.wait_for(stop.wait(), max(0.0, next_t - loop.time()))
+                    except asyncio.TimeoutError:
+                        pass
             finally:
                 if reconnecting is not None and not reconnecting.done():
                     reconnecting.cancel()
@@ -257,20 +341,56 @@ async def run(cfg: dict, seconds: float, csv_path: str | None = None) -> SafetyS
                 else:
                     print("WARNING: server unreachable on exit; the simulator keeps its last safe values")
     finally:
+        if server is not None:
+            await server.stop()
         await plant.close()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.remove_signal_handler(sig)
+            except (NotImplementedError, RuntimeError, ValueError):
+                pass
     for e in sup.events:
         print(f"[{e.kind}] {e.detail}")
     sup.alarm_history = alarms.history         # for callers (tests, EOW report)
     return sup
 
 
+def live_extras(sup: SafetySupervisor, ctrl: SimpleController, modes: ModeManager, sent: dict,
+                link_up: bool) -> dict:
+    """Live values the HMI shows that are not CSV columns."""
+    next_survey = None if modes.last_survey_md is None else modes.last_survey_md + modes.survey_interval_m
+    return {
+        "link_up": link_up, "safe_reason": sup.safe_reason if sup.safe_state else "",
+        "drill_enable": sent.get("drill_enable"),
+        "targets": {"wob_kN": ctrl.wob_target_kN, "rpm": ctrl.rpm_nominal, "flow_Lmin": ctrl.flow_Lmin},
+        "interlock": {"released": sup.drill_released, "flow_ok_s": round(sup._flow_ok_for, 1),
+                      "hold_s": sup.drill_hold_s, "flow_min": sup.drill_flow_min},
+        "modes": {"bha": modes.bha, "pending": modes.pending, "next_survey_md": next_survey,
+                  "survey_interval_m": modes.survey_interval_m},
+    }
+
+
 def main():
     ap = argparse.ArgumentParser(description="Drillbotics UBA control loop")
     ap.add_argument("--config", default="config/config.yaml")
-    ap.add_argument("--seconds", type=float, default=60)
+    ap.add_argument("--seconds", type=float, default=None,
+                    help="run time; 0 = until Ctrl+C (default: 60, or until Ctrl+C with --hmi)")
     ap.add_argument("--csv", help="run CSV path (default: `csv` in the config)")
+    ap.add_argument("--endpoint", help="OPC UA endpoint (overrides the config), e.g. opc.tcp://plant:4840/drillbotics/")
+    ap.add_argument("--hmi", action="store_true", help="serve the operator interface (local web page)")
+    ap.add_argument("--hmi-host", help="HMI listen address (default: hmi.host in the config, 127.0.0.1)")
+    ap.add_argument("--hmi-port", type=int, help="HMI port (default: hmi.port in the config, 8080)")
+    ap.add_argument("--auto-reset", action="store_true",
+                    help="with --hmi, release the safe state at start without the operator's RESET")
     args = ap.parse_args()
-    asyncio.run(run(load_config(args.config), args.seconds, args.csv))
+    cfg = load_config(args.config)
+    if args.endpoint:
+        cfg["endpoint"] = args.endpoint
+    port = (args.hmi_port if args.hmi_port is not None else int(cfg.get("hmi", {}).get("port", 8080))) \
+        if args.hmi else None
+    seconds = args.seconds if args.seconds is not None else (0 if args.hmi else 60)
+    asyncio.run(run(cfg, seconds, args.csv, hmi_port=port, hmi_host=args.hmi_host,
+                    operator_reset=False if args.auto_reset else None))
 
 
 if __name__ == "__main__":

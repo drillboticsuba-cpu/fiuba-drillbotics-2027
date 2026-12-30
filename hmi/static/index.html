@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drillbotics 2027 · FIUBA · Operator HMI</title>
+<link rel="icon" href="/static/fiuba-logo.png">
+<link rel="stylesheet" href="/static/hmi.css">
+<script src="/static/charts.js" defer></script>
+<script src="/static/hmi.js" defer></script>
+</head>
+<body>
+
+<!-- ===== Header: identity, link health, clock ===== -->
+<header class="topbar">
+  <div class="brand">
+    <img src="/static/fiuba-logo.png" alt="FIUBA" class="logo">
+    <div>
+      <div class="brand-title">DRILLBOTICS<sup>®</sup> 2027</div>
+      <div class="brand-sub">FIUBA · Facultad de Ingeniería, Universidad de Buenos Aires · Virtual Mode</div>
+    </div>
+  </div>
+  <div class="well-id">
+    <span class="muted">Well</span> <b>GSJ synthetic</b>
+    <span class="muted">· Endpoint</span> <span id="endpoint" class="mono">—</span>
+  </div>
+  <div class="health">
+    <span id="pill-replay" class="pill pill-info hidden">REPLAY · READ-ONLY</span>
+    <span id="pill-opc" class="pill" title="OPC UA link: probe round trip">OPC UA —</span>
+    <span id="pill-hmi" class="pill" title="Live stream from the control loop">HMI —</span>
+    <span class="clock"><span id="clock" class="mono">--:--:--</span> <span class="muted">UTC</span></span>
+  </div>
+</header>
+
+<!-- ===== Status strip: supervisor, mode, well status, cutting speed (blue group) ===== -->
+<section class="statusbar" aria-label="Global status">
+  <div class="cell cell-wide" id="cell-supervisor"><div class="lbl">Supervisor</div><div class="val" id="st-supervisor">—</div><div class="sub" id="st-reason"></div></div>
+  <div class="cell cell-wide"><div class="lbl">Operating mode</div><div class="val" id="st-mode">—</div><div class="sub" id="st-mode-sub"></div></div>
+  <div class="cell cell-wide" id="cell-well"><div class="lbl">Well status</div><div class="val" id="st-well">—</div><div class="sub" id="st-well-sub"></div></div>
+  <div class="group group-speed">
+    <div class="group-lbl">Cutting speed</div>
+    <div class="cell"><div class="lbl">ROP</div><div class="val"><span id="st-rop">—</span><small>m/h</small></div></div>
+    <div class="cell"><div class="lbl">Surface RPM</div><div class="val"><span id="st-rpm">—</span><small>rev/min</small></div></div>
+    <div class="cell"><div class="lbl">Bit RPM</div><div class="val"><span id="st-bitrpm">—</span><small>rev/min</small></div></div>
+    <div class="cell"><div class="lbl">MSE / CCS</div><div class="val"><span id="st-mse">—</span><small id="st-ccs">MPa</small></div></div>
+  </div>
+  <div class="cell"><div class="lbl">Alarm timer</div><div class="val mono" id="st-timer">00:00</div><div class="sub" id="st-timer-sub">no critical alarm</div></div>
+</section>
+
+<!-- ===== Screen tabs ===== -->
+<nav class="tabs" role="tablist">
+  <button role="tab" data-screen="driller" class="active"><kbd>1</kbd> Driller</button>
+  <button role="tab" data-screen="trajectory"><kbd>2</kbd> Trajectory &amp; surveys</button>
+  <button role="tab" data-screen="alarms"><kbd>3</kbd> Alarms &amp; events <span id="tab-alarm-count" class="badge hidden">0</span></button>
+  <button role="tab" data-screen="wellcontrol"><kbd>4</kbd> Well control &amp; diagnostics</button>
+  <button role="tab" data-screen="connection"><kbd>5</kbd> Connection health</button>
+  <button role="tab" data-screen="eow"><kbd>6</kbd> End of Well</button>
+  <div class="tabs-right">
+    <label class="muted">Trend window
+      <select id="window">
+        <option value="300">5 min</option><option value="900" selected>15 min</option><option value="1800">30 min</option>
+      </select>
+    </label>
+  </div>
+</nav>
+
+<main>
+  <!-- ============ 2 · DRILLER ============ -->
+  <section class="screen active" id="screen-driller">
+    <div class="driller-grid">
+      <!-- Position (green group) -->
+      <aside class="panel group-pos">
+        <h2>Bit position</h2>
+        <div class="kv big"><span>MD (bit)</span><b><span id="p-md">—</span><small>m</small></b></div>
+        <div class="kv big"><span>TVD</span><b><span id="p-tvd">—</span><small>m</small></b></div>
+        <div class="kv big"><span>Horizontal (VS)</span><b><span id="p-vs">—</span><small>m</small></b></div>
+        <div class="kv"><span>Hole depth</span><b><span id="p-hole">—</span> m</b></div>
+        <div class="kv"><span>Off bottom</span><b><span id="p-off">—</span> m</b></div>
+        <div class="kv"><span>Inclination</span><b><span id="p-inc">—</span> °</b></div>
+        <div class="kv"><span>Layer</span><b id="p-layer">—</b></div>
+        <div class="kv small muted" id="p-litho">—</div>
+        <div class="kv"><span>Next survey at</span><b><span id="p-survey">—</span> m</b></div>
+        <canvas id="c-minimap" class="minimap" aria-label="Position on the well plan"></canvas>
+        <div class="note">Position on the reference trajectory (report B.3.1) until survey signals are published.</div>
+      </aside>
+
+      <!-- Trends -->
+      <div class="trends">
+        <div class="chart"><h3>WOB <small>kN</small></h3><canvas id="c-wob"></canvas></div>
+        <div class="chart"><h3>Rotary speed <small>rev/min</small></h3><canvas id="c-rpm"></canvas></div>
+        <div class="chart"><h3>Surface torque <small>kN·m</small></h3><canvas id="c-torque"></canvas></div>
+        <div class="chart"><h3>Standpipe pressure <small>MPa</small></h3><canvas id="c-spp"></canvas></div>
+        <div class="chart"><h3>Flow in / out <small>L/min</small></h3><canvas id="c-flow"></canvas></div>
+        <div class="chart"><h3>ROP <small>m/h</small> · MSE <small>MPa</small></h3><canvas id="c-rop"></canvas></div>
+      </div>
+
+      <!-- Bit load (red group) + operator targets -->
+      <aside class="panel group-load">
+        <h2>Bit load</h2>
+        <div class="loads">
+          <div class="axial">
+            <div class="lbl">Axial ↓ WOB</div>
+            <div class="vbar" id="bar-axial"><div class="band"></div><div class="fill"></div><div class="sp"></div><div class="lim"></div></div>
+            <div class="val"><span id="l-wob">—</span><small>kN</small></div>
+            <div class="sub">limit <span id="l-wob-lim">—</span></div>
+          </div>
+          <div class="torsional">
+            <div class="lbl">Torsional → torque</div>
+            <div class="hbar" id="bar-torque"><div class="band"></div><div class="fill"></div><div class="lim"></div></div>
+            <div class="val"><span id="l-torque">—</span><small>kN·m</small></div>
+            <div class="sub">cap at this RPM <span id="l-torque-cap">—</span></div>
+          </div>
+        </div>
+        <h3 class="mt">Envelope</h3>
+        <div id="loadbars" class="loadbars"></div>
+        <h3 class="mt">Operator targets</h3>
+        <form id="targets" class="targets" autocomplete="off">
+          <label>WOB <input name="wob_kN" type="number" step="0.5" min="0"><small>kN</small></label>
+          <label>RPM <input name="rpm" type="number" step="1" min="0"><small>rev/min</small></label>
+          <label>Flow <input name="flow_Lmin" type="number" step="50" min="0"><small>L/min</small></label>
+          <button type="submit" class="btn">Apply targets</button>
+          <div class="note">The controller works towards these; the supervisor still clamps and ramps every set-point.</div>
+        </form>
+        <div class="kv small"><span>Authorized now</span><b id="l-sent">—</b></div>
+        <div class="kv small"><span>Circulation interlock</span><b id="l-interlock">—</b></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ 3 · TRAJECTORY ============ -->
+  <section class="screen" id="screen-trajectory">
+    <div class="two-col">
+      <div class="panel"><h2>Vertical section <small class="muted">TVD vs. horizontal displacement</small></h2><canvas id="c-traj" class="tall"></canvas></div>
+      <div class="panel"><h2>Mud window <small class="muted">equivalent density vs. TVD</small></h2><canvas id="c-window" class="tall"></canvas></div>
+    </div>
+    <div class="panel">
+      <h2>Survey stations</h2>
+      <table class="tbl"><thead><tr><th>Time (UTC)</th><th>MD m</th><th>TVD m</th><th>VS m</th><th>Inc °</th><th>Source</th></tr></thead><tbody id="t-surveys"></tbody></table>
+      <div class="note">Stations are taken by the operating-mode machine every survey interval (WOB 0, RPM 0, circulation kept). Values come from the reference trajectory until the server publishes inclination and azimuth (Team A, minimum curvature).</div>
+    </div>
+  </section>
+
+  <!-- ============ 4 · ALARMS ============ -->
+  <section class="screen" id="screen-alarms">
+    <div class="two-col">
+      <div class="panel">
+        <h2>Active alarms <button class="btn btn-small" id="ack-all-2">ACK all</button></h2>
+        <table class="tbl"><thead><tr><th>Level</th><th>Alarm</th><th>Since</th><th>Duration</th><th>State</th><th></th></tr></thead><tbody id="t-active"></tbody></table>
+        <h2 class="mt">Operator commands</h2>
+        <table class="tbl"><thead><tr><th>Time (UTC)</th><th>Command</th><th>Result</th><th>Detail</th></tr></thead><tbody id="t-commands"></tbody></table>
+      </div>
+      <div class="panel">
+        <h2>Event journal <small class="muted">newest first · Explain uses the Edge-AI module on the run CSV</small></h2>
+        <div class="scroll"><table class="tbl"><thead><tr><th>Time (UTC)</th><th>Level</th><th>Event</th><th>MD m</th><th>Mode</th><th></th></tr></thead><tbody id="t-journal"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 5 · WELL CONTROL & DIAGNOSTICS ============ -->
+  <section class="screen" id="screen-wellcontrol">
+    <div class="wc-grid">
+      <div class="chart"><h3>Flow balance (out − in) <small>L/min</small></h3><canvas id="c-balance"></canvas></div>
+      <div class="chart"><h3>Gain totalizer <small>L (from flow balance)</small></h3><canvas id="c-gain"></canvas></div>
+      <div class="chart"><h3>ECD at the bit vs. mud window <small>kg/m³</small></h3><canvas id="c-ecd"></canvas></div>
+      <div class="chart"><h3>Stick-Slip Index <small>bit RPM / surface RPM</small></h3><canvas id="c-ssi"></canvas></div>
+      <aside class="panel wc-side">
+        <h2>Kick / loss</h2>
+        <div class="kv big"><span>Gain</span><b><span id="w-gain">—</span><small>L</small></b></div>
+        <div class="note" id="w-gain-note"></div>
+        <button class="btn btn-small" id="zero-gain">Zero totalizer</button>
+        <div class="kv"><span>Flow out − in</span><b><span id="w-delta">—</span> L/min</b></div>
+        <div class="kv"><span>Alarm threshold</span><b>± <span id="w-thr">—</span> L/min</b></div>
+        <div class="kv"><span>ECD / window</span><b id="w-ecd">—</b></div>
+        <h2 class="mt">Shut-in checklist <span id="w-check-state" class="pill">standby</span></h2>
+        <ol class="checklist" id="checklist"></ol>
+        <div class="note">BOP, choke and shut-in pressures (SIDPP/SICP) are not published by the virtual case; the supervisor's safe state (drilling off, WOB 0, RPM 0, circulation above Q<sub>min</sub>) is the automatic first response.</div>
+        <h2 class="mt">Diagnostics</h2>
+        <button class="btn" id="explain-last">Explain last event (Edge-AI)</button>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ 6 · CONNECTION HEALTH ============ -->
+  <section class="screen" id="screen-connection">
+    <div class="tiles" id="conn-tiles"></div>
+    <div class="two-col">
+      <div class="chart"><h3>Probe round trip <small>ms</small></h3><canvas id="c-rtt"></canvas></div>
+      <div class="chart"><h3>Seconds since the server answered <small>s</small></h3><canvas id="c-age"></canvas></div>
+    </div>
+    <div class="panel">
+      <h2>Signals discovered at run time <small class="muted">D-WIS: matched by meaning, unit and access; no node IDs configured</small></h2>
+      <table class="tbl"><thead><tr><th>Role</th><th>Browse name</th><th>Node found</th><th>Unit</th><th>Access</th><th>Status</th></tr></thead><tbody id="t-signals"></tbody></table>
+    </div>
+  </section>
+
+  <!-- ============ 7 · END OF WELL ============ -->
+  <section class="screen" id="screen-eow">
+    <div class="panel">
+      <h2>End-of-Well report
+        <button class="btn" id="eow-generate">Generate from the run CSV</button>
+        <a class="btn btn-ghost" href="/api/eow.md" download>Markdown</a>
+        <a class="btn btn-ghost" href="/api/csv" download>drilling_timeseries.csv</a>
+      </h2>
+      <div id="eow-out" class="eow"><p class="muted">Generates the KPIs, limit margins, MSE vs. CCS by layer, alarm episodes and the CSV integrity check of the current run (reporting/eow.py).</p></div>
+    </div>
+  </section>
+</main>
+
+<!-- ===== Persistent safe-stop bar (screen 1) ===== -->
+<footer class="safebar">
+  <button id="btn-safestop" class="safestop" title="Safe-stop: drilling off, WOB 0, RPM 0, circulation kept">SAFE-STOP</button>
+  <button id="btn-reset" class="btn btn-reset" title="Release the latched safe state (operator)">RESET</button>
+  <button id="btn-ack" class="btn" title="Acknowledge all active alarms">ACK</button>
+  <div class="banner" id="banner"><span class="muted">No active alarms</span></div>
+  <div class="counts">
+    <span class="count crit" id="n-crit" title="Critical">0</span>
+    <span class="count warn" id="n-warn" title="Warning">0</span>
+    <span class="count info" id="n-info" title="Info">0</span>
+  </div>
+</footer>
+
+<!-- ===== Dialogs ===== -->
+<dialog id="dlg-reset">
+  <h2>Release the safe state?</h2>
+  <p>The supervisor will accept set-points again. Drilling restarts only after the circulation interlock (flow in ≥ Q<sub>min</sub> for the hold time) and the approach (rotation before weight).</p>
+  <p class="muted" id="dlg-reset-reason"></p>
+  <div class="dlg-actions"><button class="btn btn-ghost" value="cancel" id="dlg-reset-cancel">Cancel</button><button class="btn btn-reset" id="dlg-reset-ok">RESET</button></div>
+</dialog>
+
+<dialog id="dlg-explain" class="wide">
+  <h2>Explain-This-Event <small class="muted">Edge-AI · offline · read-only</small></h2>
+  <div id="explain-body"></div>
+  <div class="dlg-actions"><button class="btn" id="dlg-explain-close">Close</button></div>
+</dialog>
+
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+</body>
+</html>

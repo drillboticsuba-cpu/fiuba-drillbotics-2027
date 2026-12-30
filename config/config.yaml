@@ -113,4 +113,13 @@ alarm_manager:
   clear_s: {INFO: 0, WARNING: 5, CRITICAL: 10}
   critical: [TRIP, KICK, LOSS, KICK_RISK, FRACTURE_RISK, LIMIT_TORQUE, LIMIT_SPP, LINK_LOST, STICK_SLIP]
   warning: [SSI_WARNING, LIMIT_FLOW_IN, LINK_SLOW]
-  info: [RESET, CLAMPED, REJECTED, LINK_RESTORED, INTERLOCK, ON_BOTTOM]
+  info: [RESET, CLAMPED, REJECTED, LINK_RESTORED, INTERLOCK, ON_BOTTOM, SAFE_STOP, TARGETS]
+
+# Operator interface (hmi/, decision D-009): local web page served by the control loop.
+# 127.0.0.1 = this computer only (Section 4.4). Inside Docker the compose file sets 0.0.0.0
+# and publishes the port on the host's 127.0.0.1 only.
+hmi:
+  host: 127.0.0.1
+  port: 8080
+  history_s: 1800          # trends keep the last 30 min
+  journal_rows: 500
